@@ -1,0 +1,68 @@
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS samples (
+    ts REAL NOT NULL,
+    kind TEXT NOT NULL,
+    target TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    latency_ms REAL,
+    loss_pct REAL,
+    jitter_ms REAL,
+    detail TEXT
+);
+CREATE INDEX IF NOT EXISTS samples_kind_ts ON samples (kind, ts);
+
+CREATE TABLE IF NOT EXISTS cycles (
+    ts REAL PRIMARY KEY,
+    state TEXT NOT NULL,
+    reason TEXT,
+    during_speedtest INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS speedtests (
+    ts REAL PRIMARY KEY,
+    ok INTEGER NOT NULL,
+    down_mbps REAL,
+    up_mbps REAL,
+    detail TEXT
+);
+"""
+
+
+class Database:
+    def __init__(self, path):
+        self.path = path
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA)
+
+    @contextmanager
+    def connect(self):
+        conn = sqlite3.connect(self.path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
+
+    def save_cycle(self, ts, state, reason, during_speedtest, samples):
+        with self.connect() as conn:
+            conn.execute("INSERT INTO cycles VALUES (?, ?, ?, ?)", (ts, state, reason, int(during_speedtest)))
+            conn.executemany(
+                "INSERT INTO samples VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [(ts, s.kind, s.target, int(s.ok), s.latency_ms, s.loss_pct, s.jitter_ms, s.detail) for s in samples],
+            )
+
+    def save_speedtest(self, ts, ok, down_mbps, up_mbps, detail):
+        with self.connect() as conn:
+            conn.execute("INSERT INTO speedtests VALUES (?, ?, ?, ?, ?)", (ts, int(ok), down_mbps, up_mbps, detail))
+
+    def prune(self, before_ts):
+        with self.connect() as conn:
+            for table in ("samples", "cycles", "speedtests"):
+                conn.execute(f"DELETE FROM {table} WHERE ts < ?", (before_ts,))

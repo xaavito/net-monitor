@@ -1,0 +1,153 @@
+import json
+import logging
+import mimetypes
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+STATIC = Path(__file__).parent / "static"
+MAX_POINTS = 600
+
+log = logging.getLogger("netmon.web")
+
+
+def serve(config, db, monitor):
+    interval = config["monitor"]["interval_seconds"]
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            url = urlparse(self.path)
+            params = {k: v[0] for k, v in parse_qs(url.query).items()}
+            routes = {
+                "/api/status": lambda: status(db, monitor),
+                "/api/series": lambda: series(db, params.get("kind", "ping"), hours(params), interval),
+                "/api/speedtests": lambda: speedtests(db, hours(params)),
+                "/api/incidents": lambda: incidents(db, hours(params), interval),
+            }
+            if url.path in routes:
+                return self._json(routes[url.path]())
+            self._static(url.path)
+
+        def do_POST(self):
+            if urlparse(self.path).path != "/api/speedtest":
+                return self._json({"error": "not found"}, 404)
+            if monitor.speedtest_running.is_set():
+                return self._json({"started": False, "reason": "already running"}, 409)
+            threading.Thread(target=monitor.run_speedtest, daemon=True).start()
+            self._json({"started": True})
+
+        def _json(self, payload, code=200):
+            body = json.dumps(payload).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _static(self, path):
+            file = (STATIC / (path.lstrip("/") or "index.html")).resolve()
+            if not file.is_relative_to(STATIC.resolve()) or not file.is_file():
+                return self._json({"error": "not found"}, 404)
+            body = file.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(file.name)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer((config["web"]["host"], config["web"]["port"]), Handler)
+    log.info("dashboard on http://%s:%d", config["web"]["host"], config["web"]["port"])
+    server.serve_forever()
+
+
+def hours(params):
+    return min(max(float(params.get("hours", 24)), 0.25), 24 * 365)
+
+
+def status(db, monitor):
+    with db.connect() as conn:
+        cycle = conn.execute("SELECT * FROM cycles ORDER BY ts DESC LIMIT 1").fetchone()
+        samples = conn.execute("SELECT * FROM samples WHERE ts = ?", (cycle["ts"],)).fetchall() if cycle else []
+        speed = conn.execute("SELECT * FROM speedtests WHERE ok = 1 ORDER BY ts DESC LIMIT 1").fetchone()
+        day = conn.execute(
+            "SELECT COUNT(*) AS total, SUM(state = 'ok') AS ok FROM cycles WHERE ts >= ?", (time.time() - 86400,)
+        ).fetchone()
+    return {
+        "now": time.time(),
+        "gateway": monitor.gateway,
+        "speedtest_running": monitor.speedtest_running.is_set(),
+        "cycle": dict(cycle) if cycle else None,
+        "samples": [dict(s) for s in samples],
+        "speedtest": dict(speed) if speed else None,
+        "uptime_24h": (day["ok"] / day["total"] * 100) if day["total"] else None,
+    }
+
+
+def series(db, kind, hours, interval):
+    since = time.time() - hours * 3600
+    bucket = max(interval, hours * 3600 / MAX_POINTS)
+    with db.connect() as conn:
+        rows = conn.execute(
+            """SELECT CAST(ts / :b AS INTEGER) * :b AS t, target,
+                      AVG(latency_ms) AS latency, AVG(loss_pct) AS loss, AVG(jitter_ms) AS jitter,
+                      AVG(ok) * 100 AS success
+               FROM samples WHERE kind = :kind AND ts >= :since
+               GROUP BY t, target ORDER BY t""",
+            {"b": bucket, "kind": kind, "since": since},
+        ).fetchall()
+    xs = sorted({r["t"] for r in rows})
+    index = {x: i for i, x in enumerate(xs)}
+    targets = sorted({r["target"] for r in rows})
+    metrics = ("latency", "loss", "jitter", "success")
+    out = {m: {t: [None] * len(xs) for t in targets} for m in metrics}
+    for r in rows:
+        for m in metrics:
+            out[m][r["target"]][index[r["t"]]] = r[m]
+    return {"x": xs, "targets": targets, **out}
+
+
+def speedtests(db, hours):
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM speedtests WHERE ts >= ? ORDER BY ts", (time.time() - hours * 3600,)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def incidents(db, hours, interval):
+    """Collapses consecutive non-ok cycles into incidents; gaps in the data become 'no_data'."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT ts, state, reason FROM cycles WHERE ts >= ? ORDER BY ts", (time.time() - hours * 3600,)
+        ).fetchall()
+    result = []
+    current = None
+    prev_ts = None
+    for r in rows:
+        if prev_ts is not None and r["ts"] - prev_ts > interval * 3:
+            current = None
+            result.append({"state": "no_data", "start": prev_ts + interval, "end": r["ts"], "reasons": []})
+        if r["state"] == "ok":
+            if current:
+                current["end"] = r["ts"]
+            current = None
+        elif current and current["state"] == r["state"]:
+            current["end"] = r["ts"] + interval
+            if r["reason"] and r["reason"] not in current["reasons"]:
+                current["reasons"].append(r["reason"])
+        else:
+            if current:
+                current["end"] = r["ts"]
+            current = {"state": r["state"], "start": r["ts"], "end": r["ts"] + interval,
+                       "reasons": [r["reason"]] if r["reason"] else []}
+            result.append(current)
+        prev_ts = r["ts"]
+    for i in result:
+        i["reasons"] = i["reasons"][:5]
+        i["duration"] = i["end"] - i["start"]
+    return list(reversed(result))

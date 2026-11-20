@@ -1,0 +1,46 @@
+[monitor]
+interval_seconds = 30
+retention_days = 90
+db_path = "data/netmon.db"
+
+[web]
+# Bind to the LAN only; never port-forward this on the router.
+host = "0.0.0.0"
+port = 8080
+
+[ping]
+count = 5
+# "auto" detects the default gateway; set an IP to override, or "" to skip it.
+gateway = "auto"
+targets = [
+  { name = "Cloudflare", host = "1.1.1.1" },
+  { name = "Google", host = "8.8.8.8" },
+  { name = "Quad9", host = "9.9.9.9" },
+]
+
+[dns]
+timeout_seconds = 2
+domains = ["google.com", "wikipedia.org", "github.com", "cloudflare.com"]
+# host = "gateway" queries the router's own resolver.
+servers = [
+  { name = "Router", host = "gateway" },
+  { name = "Cloudflare", host = "1.1.1.1" },
+  { name = "Google", host = "8.8.8.8" },
+]
+
+[http]
+timeout_seconds = 5
+targets = [
+  { name = "Google", url = "https://www.google.com/generate_204" },
+  { name = "Cloudflare", url = "https://www.cloudflare.com/cdn-cgi/trace" },
+]
+
+[speedtest]
+enabled = true
+interval_minutes = 60
+duration_seconds = 8
+streams = 4
+
+[thresholds]
+degraded_loss_pct = 5
+degraded_latency_ms = 150

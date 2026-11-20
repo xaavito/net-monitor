@@ -1,0 +1,161 @@
+import random
+import re
+import os
+import socket
+import ssl
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from dataclasses import dataclass
+
+USER_AGENT = "netmon/0.1"
+LOSS_RE = re.compile(r"([\d.]+)% packet loss")
+RTT_RE = re.compile(r"= ([\d.]+)/([\d.]+)/([\d.]+)(?:/([\d.]+))? ms")
+
+SSL_CONTEXT = ssl.create_default_context()
+# python.org builds on macOS ship without a CA bundle
+if not SSL_CONTEXT.get_ca_certs() and os.path.exists("/etc/ssl/cert.pem"):
+    SSL_CONTEXT.load_verify_locations("/etc/ssl/cert.pem")
+
+
+def _open(request, timeout):
+    return urllib.request.urlopen(request, timeout=timeout, context=SSL_CONTEXT)
+
+
+@dataclass
+class Sample:
+    kind: str
+    target: str
+    ok: bool
+    latency_ms: float | None = None
+    loss_pct: float | None = None
+    jitter_ms: float | None = None
+    detail: str | None = None
+
+
+def default_gateway():
+    if sys.platform == "darwin":
+        out = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True).stdout
+        match = re.search(r"gateway: (\S+)", out)
+        return match.group(1) if match else None
+    try:
+        with open("/proc/net/route") as f:
+            for line in f.readlines()[1:]:
+                fields = line.split()
+                if fields[1] == "00000000":
+                    return socket.inet_ntoa(struct.pack("<L", int(fields[2], 16)))
+    except OSError:
+        pass
+    return None
+
+
+def ping(name, host, count):
+    # -W is milliseconds on macOS and seconds on Linux
+    wait = "1000" if sys.platform == "darwin" else "1"
+    cmd = ["ping", "-n", "-c", str(count), "-i", "0.2", "-W", wait, host]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=count + 5).stdout
+    except subprocess.TimeoutExpired:
+        return Sample("ping", name, False, loss_pct=100.0, detail="timeout")
+    loss = LOSS_RE.search(out)
+    rtt = RTT_RE.search(out)
+    loss_pct = float(loss.group(1)) if loss else 100.0
+    if not rtt:
+        return Sample("ping", name, False, loss_pct=loss_pct, detail=host)
+    jitter = float(rtt.group(4)) if rtt.group(4) else None
+    return Sample("ping", name, loss_pct < 100, float(rtt.group(2)), loss_pct, jitter, host)
+
+
+def _dns_packet(query_id, domain):
+    header = struct.pack(">HHHHHH", query_id, 0x0100, 1, 0, 0, 0)
+    qname = b"".join(bytes([len(part)]) + part.encode() for part in domain.split(".")) + b"\0"
+    return header + qname + struct.pack(">HH", 1, 1)
+
+
+def dns(name, server, domain, timeout):
+    query_id = random.randint(0, 0xFFFF)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(timeout)
+        start = time.perf_counter()
+        try:
+            sock.sendto(_dns_packet(query_id, domain), (server, 53))
+            while True:
+                data, _ = sock.recvfrom(4096)
+                if len(data) >= 12 and struct.unpack(">H", data[:2])[0] == query_id:
+                    break
+        except OSError as e:
+            return Sample("dns", name, False, detail=f"{domain}: {e or 'timeout'}")
+    elapsed = (time.perf_counter() - start) * 1000
+    flags, _, answers = struct.unpack(">HHH", data[2:8])
+    rcode = flags & 0x0F
+    ok = rcode == 0 and answers > 0
+    return Sample("dns", name, ok, elapsed, detail=domain if ok else f"{domain}: rcode={rcode}")
+
+
+def http(name, url, timeout):
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    start = time.perf_counter()
+    try:
+        with _open(request, timeout) as response:
+            response.read()
+            status = response.status
+    except Exception as e:
+        return Sample("http", name, False, detail=str(e)[:200])
+    return Sample("http", name, status < 400, (time.perf_counter() - start) * 1000, detail=str(status))
+
+
+def _download(make_request, deadline, totals, index):
+    while time.perf_counter() < deadline:
+        try:
+            with _open(make_request(), 10) as response:
+                while time.perf_counter() < deadline:
+                    chunk = response.read(64 * 1024)
+                    if not chunk:
+                        break
+                    totals[index] += len(chunk)
+        except Exception:
+            return
+
+
+def _upload(make_request, deadline, totals, index):
+    # Counted per completed POST, so payloads stay small to limit the error at the deadline
+    while time.perf_counter() < deadline:
+        request = make_request()
+        try:
+            with _open(request, 10) as response:
+                response.read()
+        except Exception:
+            return
+        totals[index] += len(request.data)
+
+
+def _measure(worker, make_request, duration, streams):
+    totals = [0] * streams
+    start = time.perf_counter()
+    deadline = start + duration
+    threads = [threading.Thread(target=worker, args=(make_request, deadline, totals, i)) for i in range(streams)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(duration + 15)
+    return sum(totals) * 8 / (time.perf_counter() - start) / 1e6
+
+
+def speedtest(duration, streams):
+    """Throughput in Mbps against speed.cloudflare.com, with parallel streams."""
+    payload = random.randbytes(2_000_000)
+
+    def down_request():
+        return urllib.request.Request("https://speed.cloudflare.com/__down?bytes=50000000",
+                                      headers={"User-Agent": USER_AGENT})
+
+    def up_request():
+        return urllib.request.Request("https://speed.cloudflare.com/__up", data=payload, method="POST",
+                                      headers={"User-Agent": USER_AGENT, "Content-Type": "application/octet-stream"})
+
+    down = _measure(_download, down_request, duration, streams)
+    up = _measure(_upload, up_request, duration, streams)
+    return {"down_mbps": round(down, 2), "up_mbps": round(up, 2)}

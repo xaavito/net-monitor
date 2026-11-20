@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Net Monitor</title>
+  <link rel="stylesheet" href="vendor/uPlot.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="title">
+      <h1>Net Monitor</h1>
+      <span id="state" class="state"></span>
+      <span id="updated" class="muted"></span>
+    </div>
+    <div class="controls">
+      <div id="ranges" class="segmented" role="group" aria-label="Time range">
+        <button data-hours="1">1h</button>
+        <button data-hours="6">6h</button>
+        <button data-hours="24" class="active">24h</button>
+        <button data-hours="168">7d</button>
+        <button data-hours="720">30d</button>
+      </div>
+      <button id="speedtest-btn" class="action">Run speedtest</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="tiles">
+      <div class="tile"><div class="label">OK cycles, last 24h</div><div class="value" id="t-uptime">–</div></div>
+      <div class="tile"><div class="label">Router latency</div><div class="value" id="t-gateway">–</div></div>
+      <div class="tile"><div class="label">Internet latency</div><div class="value" id="t-internet">–</div><div class="sub" id="t-internet-sub"></div></div>
+      <div class="tile"><div class="label">Last speedtest</div><div class="value" id="t-speed">–</div><div class="sub" id="t-speed-sub"></div></div>
+    </section>
+
+    <section class="card">
+      <h2>Ping latency <span class="unit">ms</span></h2>
+      <div class="chart" id="c-ping-latency"></div>
+    </section>
+    <section class="card">
+      <h2>Packet loss <span class="unit">%</span></h2>
+      <div class="chart" id="c-ping-loss"></div>
+    </section>
+    <div class="grid2">
+      <section class="card">
+        <h2>DNS response <span class="unit">ms</span></h2>
+        <div class="chart" id="c-dns"></div>
+      </section>
+      <section class="card">
+        <h2>HTTP response <span class="unit">ms</span></h2>
+        <div class="chart" id="c-http"></div>
+      </section>
+    </div>
+    <section class="card">
+      <h2>Speedtest <span class="unit">Mbps</span></h2>
+      <div class="chart" id="c-speed"></div>
+    </section>
+
+    <div class="grid2">
+      <section class="card">
+        <h2>Incidents</h2>
+        <table>
+          <thead><tr><th>Start</th><th>Duration</th><th>State</th><th>Detail</th></tr></thead>
+          <tbody id="incidents"></tbody>
+        </table>
+      </section>
+      <section class="card">
+        <h2>Latest checks</h2>
+        <table>
+          <thead><tr><th>Check</th><th>Target</th><th class="num">ms</th><th class="num">Loss</th><th></th></tr></thead>
+          <tbody id="latest"></tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+
+  <script src="vendor/uPlot.iife.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

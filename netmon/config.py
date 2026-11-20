@@ -1,0 +1,22 @@
+import tomllib
+from pathlib import Path
+
+DEFAULTS = {
+    "monitor": {"interval_seconds": 30, "retention_days": 90, "db_path": "data/netmon.db"},
+    "web": {"host": "0.0.0.0", "port": 8080},
+    "ping": {"count": 5, "gateway": "auto", "targets": []},
+    "dns": {"timeout_seconds": 2, "domains": ["google.com"], "servers": []},
+    "http": {"timeout_seconds": 5, "targets": []},
+    "speedtest": {"enabled": True, "interval_minutes": 60, "duration_seconds": 8, "streams": 4},
+    "thresholds": {"degraded_loss_pct": 5, "degraded_latency_ms": 150},
+}
+
+
+def load(path):
+    path = Path(path)
+    data = tomllib.loads(path.read_text()) if path.exists() else {}
+    config = {section: {**values, **data.get(section, {})} for section, values in DEFAULTS.items()}
+    db_path = Path(config["monitor"]["db_path"])
+    if not db_path.is_absolute():
+        config["monitor"]["db_path"] = str(path.parent.resolve() / db_path)
+    return config
