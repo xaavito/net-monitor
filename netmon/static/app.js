@@ -4,6 +4,14 @@ const STATE_LABELS = {
   lan_down: "Router unreachable", no_data: "No data", stale: "Monitor not reporting",
 };
 
+const LAMPS = { ok: "green", degraded: "yellow", dns_down: "yellow", internet_down: "red", lan_down: "red", stale: "red" };
+const LAMP_TOKENS = { red: "--critical", yellow: "--warning", green: "--good" };
+const HEADLINES = {
+  ok: "Everything works", degraded: "Internet works, but poorly", dns_down: "Internet works, DNS doesn't",
+  internet_down: "No internet", lan_down: "Router unreachable", no_data: "No data yet",
+  stale: "The monitor stopped reporting",
+};
+
 let hours = Number(new URLSearchParams(location.search).get("hours") || localStorageGet("hours") || 24);
 const charts = {};
 
@@ -81,6 +89,58 @@ async function loadCharts() {
   ]);
 }
 
+const median = (values) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
+function evaluateLayer(name, list, thresholds) {
+  if (!list.length) return { level: "unknown", detail: "not checked" };
+  const up = list.filter((x) => x.ok);
+  if (!up.length) return { level: "bad", detail: list.length > 1 ? "all failing" : "down" };
+  const failing = list.filter((x) => !x.ok).map((x) => x.target);
+  if (failing.length) return { level: "warn", detail: `${failing.join(", ")} failing` };
+  const losses = list.map((x) => x.loss_pct).filter((v) => v != null);
+  const loss = losses.length ? losses.reduce((a, b) => a + b, 0) / losses.length : 0;
+  if (loss >= thresholds.degraded_loss_pct) return { level: "warn", detail: `${fmt(loss)}% loss` };
+  const latency = median(up.map((x) => x.latency_ms));
+  // HTTP includes the TLS handshake, so only pings are held to the latency threshold
+  if (name === "Internet" && latency >= thresholds.degraded_latency_ms) return { level: "warn", detail: `${fmt(latency)} ms` };
+  return { level: "good", detail: `${fmt(latency, latency < 10 ? 1 : 0)} ms` };
+}
+
+function renderOverview(state, s) {
+  const lamp = LAMPS[state];
+  document.querySelectorAll("#light .lamp").forEach((el) => el.classList.toggle("on", el.classList.contains(lamp)));
+  document.getElementById("light").setAttribute("aria-label", STATE_LABELS[state] ?? state);
+  document.getElementById("headline").textContent = HEADLINES[state] ?? STATE_LABELS[state] ?? state;
+  document.getElementById("reason").textContent = s?.cycle?.during_speedtest ? "speedtest running" : (s?.cycle?.reason ?? "");
+  document.title = state === "ok" ? "Net Monitor" : `${STATE_LABELS[state] ?? state} · Net Monitor`;
+  setFavicon(lamp);
+
+  const samples = s?.samples ?? [];
+  const pings = samples.filter((x) => x.kind === "ping");
+  const layers = [
+    ["Router", pings.filter((x) => x.target === "Gateway")],
+    ["Internet", pings.filter((x) => x.target !== "Gateway")],
+    ["DNS", samples.filter((x) => x.kind === "dns")],
+    ["Web", samples.filter((x) => x.kind === "http")],
+  ];
+  const list = document.getElementById("layers");
+  list.classList.toggle("stale", state === "stale");
+  list.innerHTML = layers.map(([name, items]) => {
+    const { level, detail } = evaluateLayer(name, items, s.thresholds);
+    return `<li class="layer l-${level}"><span class="dot"></span><span class="name">${name}</span><span class="muted">${escape(detail)}</span></li>`;
+  }).join("");
+}
+
+function setFavicon(lamp) {
+  const fill = (name) => (name === lamp ? css(LAMP_TOKENS[name]) : "#4a4a46");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+    <rect x="8" y="1" width="16" height="30" rx="5" fill="#262624"/>
+    <circle cx="16" cy="7.5" r="4.5" fill="${fill("red")}"/>
+    <circle cx="16" cy="16" r="4.5" fill="${fill("yellow")}"/>
+    <circle cx="16" cy="24.5" r="4.5" fill="${fill("green")}"/></svg>`;
+  document.getElementById("favicon").href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 async function loadStatus() {
   const s = await api("/api/status");
   const stateEl = document.getElementById("state");
@@ -90,6 +150,7 @@ async function loadStatus() {
   stateEl.textContent = STATE_LABELS[state] ?? state;
   stateEl.title = s.cycle?.reason ?? "";
   document.getElementById("updated").textContent = s.cycle ? `checked ${time(s.cycle.ts)}` : "";
+  renderOverview(state, s);
 
   const pings = s.samples.filter((x) => x.kind === "ping");
   const gw = pings.find((x) => x.target === "Gateway");
@@ -139,6 +200,8 @@ async function refresh() {
     const stateEl = document.getElementById("state");
     stateEl.className = "state s-stale";
     stateEl.textContent = "Dashboard can't reach the monitor";
+    setFavicon("red");
+    document.title = "Unreachable · Net Monitor";
     console.error(e);
   }
 }

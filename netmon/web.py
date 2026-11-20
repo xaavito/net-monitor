@@ -85,6 +85,7 @@ def status(db, monitor):
     return {
         "now": time.time(),
         "gateway": monitor.gateway,
+        "thresholds": monitor.config["thresholds"],
         "speedtest_running": monitor.speedtest_running.is_set(),
         "cycle": dict(cycle) if cycle else None,
         "samples": [dict(s) for s in samples],

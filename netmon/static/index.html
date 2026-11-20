@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Net Monitor</title>
+  <link id="favicon" rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="vendor/uPlot.min.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -27,6 +28,17 @@
   </header>
 
   <main>
+    <section class="card overview">
+      <div id="light" class="light" role="img" aria-label="Overall state">
+        <span class="lamp red"></span><span class="lamp yellow"></span><span class="lamp green"></span>
+      </div>
+      <div class="overview-body">
+        <div id="headline" class="headline">–</div>
+        <div id="reason" class="muted"></div>
+        <ul id="layers" class="layers"></ul>
+      </div>
+    </section>
+
     <section class="tiles">
       <div class="tile"><div class="label">OK cycles, last 24h</div><div class="value" id="t-uptime">–</div></div>
       <div class="tile"><div class="label">Router latency</div><div class="value" id="t-gateway">–</div></div>
