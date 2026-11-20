@@ -2,7 +2,7 @@ import tomllib
 from pathlib import Path
 
 DEFAULTS = {
-    "monitor": {"interval_seconds": 30, "retention_days": 90, "db_path": "data/netmon.db"},
+    "monitor": {"interval_seconds": 30, "retention_days": 60, "db_path": "data/netmon.db"},
     "web": {"host": "0.0.0.0", "port": 8080},
     "ping": {"count": 5, "gateway": "auto", "targets": []},
     "dns": {"timeout_seconds": 2, "domains": ["google.com"], "servers": []},
