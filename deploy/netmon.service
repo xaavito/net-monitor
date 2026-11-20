@@ -1,0 +1,16 @@
+[Unit]
+Description=Home internet health monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=/usr/bin/python3 -m netmon -c config.toml
+Restart=always
+RestartSec=10
+Nice=10
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+
+[Install]
+WantedBy=multi-user.target

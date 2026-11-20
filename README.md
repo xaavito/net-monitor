@@ -17,6 +17,22 @@ python3 -m netmon -c config.toml
 
 Dashboard on `http://<host>:8080`. `?hours=1` in the URL picks the range.
 
+## Deploy to the Pi
+
+```bash
+deploy/deploy.sh          # ssh host "pi" by default
+```
+
+Copies the app with rsync and installs/restarts the `netmon` systemd service. `config.toml` is created on
+the Pi only the first time (speedtest every 3 h) and never overwritten. The Pi runs ufw, so the dashboard
+port needs a LAN-only rule:
+
+```bash
+sudo ufw allow proto tcp from 192.168.68.0/24 to any port 8080 comment "netmon dashboard (LAN only)"
+```
+
+Logs: `journalctl -u netmon -f`.
+
 ## Cycle states
 
 | State | Meaning |
@@ -32,14 +48,13 @@ Pings taken while a speedtest runs are flagged and never count as `degraded`.
 
 ## Speedtest
 
-Downloads from / uploads to `speed.cloudflare.com` with parallel streams for a fixed duration. On a
-gigabit link a Pi 3 (100 Mbit Ethernet) caps the result; a Pi 4/5 on Ethernet is fine.
+Downloads from / uploads to `speed.cloudflare.com` with parallel streams for a fixed duration. The Pi 3
+Model B has 10/100 Ethernet, so it measures at most ~92 down / ~84 up; it detects degradation below that,
+not the full plan speed.
 
 ## Roadmap
 
 1. ~~Local MVP: checks, SQLite, dashboard~~
-2. Docker image (`python:3.12-slim` + `iputils-ping`), `docker-compose.yml` with `network_mode: host`,
-   a volume for `data/`, `restart: unless-stopped`, multi-arch build (arm64) for the Pi
-3. Deploy on the Pi; reserve its IP on the router
-4. Alerts on incidents (Telegram / ntfy) once there is a week of data to tune thresholds
-5. Public IP tracking, daily/weekly report, CSV export
+2. ~~Deploy on the Pi 3 as a systemd service (lighter than Docker on 1 GB of RAM)~~
+3. Alerts on incidents (Telegram / ntfy) once there is a week of data to tune thresholds
+4. Public IP tracking, daily/weekly report, CSV export
