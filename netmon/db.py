@@ -44,18 +44,23 @@ class Database:
     def connect(self):
         conn = sqlite3.connect(self.path, timeout=10)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA synchronous=NORMAL")
         try:
             yield conn
             conn.commit()
         finally:
             conn.close()
 
-    def save_cycle(self, ts, state, reason, during_speedtest, samples):
+    def save_cycles(self, cycles):
         with self.connect() as conn:
-            conn.execute("INSERT INTO cycles VALUES (?, ?, ?, ?)", (ts, state, reason, int(during_speedtest)))
+            conn.executemany(
+                "INSERT INTO cycles VALUES (?, ?, ?, ?)",
+                [(ts, state, reason, int(during_speedtest)) for ts, state, reason, during_speedtest, _ in cycles],
+            )
             conn.executemany(
                 "INSERT INTO samples VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                [(ts, s.kind, s.target, int(s.ok), s.latency_ms, s.loss_pct, s.jitter_ms, s.detail) for s in samples],
+                [(ts, s.kind, s.target, int(s.ok), s.latency_ms, s.loss_pct, s.jitter_ms, s.detail)
+                 for ts, *_, samples in cycles for s in samples],
             )
 
     def save_speedtest(self, ts, ok, down_mbps, up_mbps, detail):

@@ -19,6 +19,10 @@ class Monitor:
         self.speedtest_running = threading.Event()
         self.stop = threading.Event()
         self.domains = itertools.cycle(config["dns"]["domains"])
+        # Cycles are buffered and written in batches to spare the Pi's SD card
+        self.pending = []
+        self.pending_lock = threading.Lock()
+        self.latest = None
         gateway = config["ping"]["gateway"]
         self.gateway = checks.default_gateway() if gateway == "auto" else gateway or None
         log.info("gateway: %s", self.gateway or "none")
@@ -31,12 +35,16 @@ class Monitor:
     def _loop(self):
         interval = self.config["monitor"]["interval_seconds"]
         last_prune = 0
+        last_flush = time.monotonic()
         while not self.stop.is_set():
             started = time.monotonic()
             try:
                 self.run_cycle()
             except Exception:
                 log.exception("check cycle failed")
+            if started - last_flush >= self.config["monitor"]["flush_seconds"]:
+                self.flush()
+                last_flush = started
             if time.time() - last_prune > 86400:
                 self.db.prune(time.time() - self.config["monitor"]["retention_days"] * 86400)
                 last_prune = time.time()
@@ -69,9 +77,23 @@ class Monitor:
                 jobs.append(pool.submit(checks.http, t["name"], t["url"], cfg["http"]["timeout_seconds"]))
             samples = [j.result() for j in jobs]
         state, reason = classify(samples, cfg["thresholds"], during_speedtest)
-        self.db.save_cycle(ts, state, reason, during_speedtest, samples)
+        cycle = (ts, state, reason, during_speedtest, samples)
+        with self.pending_lock:
+            self.pending.append(cycle)
+        self.latest = cycle
         if state != "ok":
             log.warning("%s: %s", state, reason)
+
+    def flush(self):
+        with self.pending_lock:
+            batch, self.pending = self.pending, []
+        if batch:
+            try:
+                self.db.save_cycles(batch)
+            except Exception:
+                log.exception("flush failed, keeping %d cycles for the next one", len(batch))
+                with self.pending_lock:
+                    self.pending[:0] = batch
 
     def run_speedtest(self):
         cfg = self.config["speedtest"]

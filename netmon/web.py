@@ -71,8 +71,13 @@ def hours(params):
 
 def status(db, monitor):
     with db.connect() as conn:
-        cycle = conn.execute("SELECT * FROM cycles ORDER BY ts DESC LIMIT 1").fetchone()
-        samples = conn.execute("SELECT * FROM samples WHERE ts = ?", (cycle["ts"],)).fetchall() if cycle else []
+        if monitor.latest:
+            ts, state, reason, during_speedtest, latest = monitor.latest
+            cycle = {"ts": ts, "state": state, "reason": reason, "during_speedtest": int(during_speedtest)}
+            samples = [{"ts": ts, **vars(s), "ok": int(s.ok)} for s in latest]
+        else:
+            cycle = conn.execute("SELECT * FROM cycles ORDER BY ts DESC LIMIT 1").fetchone()
+            samples = conn.execute("SELECT * FROM samples WHERE ts = ?", (cycle["ts"],)).fetchall() if cycle else []
         speed = conn.execute("SELECT * FROM speedtests WHERE ok = 1 ORDER BY ts DESC LIMIT 1").fetchone()
         day = conn.execute(
             "SELECT COUNT(*) AS total, SUM(state = 'ok') AS ok FROM cycles WHERE ts >= ?", (time.time() - 86400,)

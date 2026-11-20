@@ -1,5 +1,7 @@
 import argparse
 import logging
+import signal
+import sys
 
 from . import config as config_module
 from .db import Database
@@ -17,6 +19,14 @@ def main():
     db = Database(config["monitor"]["db_path"])
     monitor = Monitor(config, db)
     monitor.start()
+
+    def shutdown(*_):
+        monitor.stop.set()
+        monitor.flush()
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
     serve(config, db, monitor)
 
 
