@@ -43,6 +43,15 @@ interval_minutes = 60
 duration_seconds = 8
 streams = 4
 
+[isp]
+# Outages of the whole ISP, as detected by IODA (Georgia Tech). asn = 0 disables it.
+# Find yours with: whois $(curl -s https://api.ipify.org) | grep aut-num
+name = "Movistar"
+asn = 22927
+interval_minutes = 10
+# Longer "outages" are IODA re-baselining after a lasting drop, not real ones
+max_outage_hours = 12
+
 [thresholds]
 degraded_loss_pct = 5
 degraded_latency_ms = 150

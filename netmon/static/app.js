@@ -106,12 +106,25 @@ function evaluateLayer(name, list, thresholds) {
   return { level: "good", detail: `${fmt(latency, latency < 10 ? 1 : 0)} ms` };
 }
 
+const IODA_SOURCES = { bgp: "BGP", "ping-slash24": "active probing", "merit-nt": "darknet traffic", gtr: "Google traffic" };
+
+function evaluateIsp(isp) {
+  if (isp.level === "unknown") return { level: "unknown", detail: isp.error ? "IODA unreachable" : "checking…" };
+  if (isp.level === "normal") return { level: "good", detail: "no outage reported" };
+  const since = Math.min(...isp.outages.map((o) => o.start));
+  const sources = isp.outages.map((o) => IODA_SOURCES[o.datasource] ?? o.datasource).join(", ");
+  return { level: isp.level === "critical" ? "bad" : "warn", detail: `outage since ${time(since)} (${sources})` };
+}
+
 function renderOverview(state, s) {
   const lamp = LAMPS[state];
   document.querySelectorAll("#light .lamp").forEach((el) => el.classList.toggle("on", el.classList.contains(lamp)));
   document.getElementById("light").setAttribute("aria-label", STATE_LABELS[state] ?? state);
   document.getElementById("headline").textContent = HEADLINES[state] ?? STATE_LABELS[state] ?? state;
-  document.getElementById("reason").textContent = s?.cycle?.during_speedtest ? "speedtest running" : (s?.cycle?.reason ?? "");
+  const ispDown = s?.isp && ["warning", "critical"].includes(s.isp.level);
+  const reason = s?.cycle?.during_speedtest ? "speedtest running" : (s?.cycle?.reason ?? "");
+  document.getElementById("reason").textContent = state !== "ok" && ispDown
+    ? `${reason} · ${s.isp.name} has an outage too` : reason;
   document.title = state === "ok" ? "Net Monitor" : `${STATE_LABELS[state] ?? state} · Net Monitor`;
   setFavicon(lamp);
 
@@ -125,10 +138,11 @@ function renderOverview(state, s) {
   ];
   const list = document.getElementById("layers");
   list.classList.toggle("stale", state === "stale");
-  list.innerHTML = layers.map(([name, items]) => {
-    const { level, detail } = evaluateLayer(name, items, s.thresholds);
-    return `<li class="layer l-${level}"><span class="dot"></span><span class="name">${name}</span><span class="muted">${escape(detail)}</span></li>`;
-  }).join("");
+  const lights = layers.map(([name, items]) => [name, evaluateLayer(name, items, s.thresholds)]);
+  if (s?.isp) lights.push([s.isp.name, evaluateIsp(s.isp)]);
+  list.innerHTML = lights.map(([name, { level, detail }]) =>
+    `<li class="layer l-${level}"><span class="dot"></span><span class="name">${escape(name)}</span><span class="muted">${escape(detail)}</span></li>`,
+  ).join("");
 }
 
 function setFavicon(lamp) {
@@ -150,6 +164,7 @@ async function loadStatus() {
   stateEl.textContent = STATE_LABELS[state] ?? state;
   stateEl.title = s.cycle?.reason ?? "";
   document.getElementById("updated").textContent = s.cycle ? `checked ${time(s.cycle.ts)}` : "";
+  if (s.isp) ispName = s.isp.name;
   renderOverview(state, s);
 
   const pings = s.samples.filter((x) => x.kind === "ping");
@@ -176,6 +191,8 @@ async function loadStatus() {
     </tr>`).join("");
 }
 
+let ispName = "ISP";
+
 async function loadIncidents() {
   const list = await api(`/api/incidents?hours=${hours}`);
   document.getElementById("incidents").innerHTML = list.length
@@ -184,7 +201,7 @@ async function loadIncidents() {
         <td>${time(i.start)}</td>
         <td>${duration(i.duration)}</td>
         <td><span class="state s-${i.state}">${STATE_LABELS[i.state] ?? i.state}</span></td>
-        <td class="muted">${i.reasons.map(escape).join("<br>")}</td>
+        <td class="muted">${i.isp_outage ? `<span class="badge">${escape(ispName)} outage too</span> ` : ""}${i.reasons.map(escape).join("<br>")}</td>
       </tr>`).join("")
     : '<tr><td colspan="4" class="muted">No incidents in this range</td></tr>';
 }

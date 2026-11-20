@@ -23,6 +23,8 @@ class Monitor:
         self.pending = []
         self.pending_lock = threading.Lock()
         self.latest = None
+        self.isp_checked = None
+        self.isp_error = None
         gateway = config["ping"]["gateway"]
         self.gateway = checks.default_gateway() if gateway == "auto" else gateway or None
         log.info("gateway: %s", self.gateway or "none")
@@ -31,6 +33,8 @@ class Monitor:
         threading.Thread(target=self._loop, name="checks", daemon=True).start()
         if self.config["speedtest"]["enabled"]:
             threading.Thread(target=self._speedtest_loop, name="speedtest", daemon=True).start()
+        if self.config["isp"]["asn"]:
+            threading.Thread(target=self._isp_loop, name="isp", daemon=True).start()
 
     def _loop(self):
         interval = self.config["monitor"]["interval_seconds"]
@@ -57,6 +61,21 @@ class Monitor:
         while not self.stop.is_set():
             self.run_speedtest()
             self.stop.wait(cfg["interval_minutes"] * 60)
+
+    def _isp_loop(self):
+        while not self.stop.is_set():
+            self.run_isp_check()
+            self.stop.wait(self.config["isp"]["interval_minutes"] * 60)
+
+    def run_isp_check(self):
+        now = time.time()
+        try:
+            # Alerts are deduplicated on insert, and IODA publishes them late, so re-read a whole week
+            self.db.save_isp_alerts(checks.ioda_alerts(self.config["isp"]["asn"], now - 7 * 86400, now))
+            self.isp_checked, self.isp_error = now, None
+        except Exception as e:
+            log.warning("IODA check failed: %s", e)
+            self.isp_error = str(e)[:200]
 
     def run_cycle(self):
         cfg = self.config

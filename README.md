@@ -46,6 +46,14 @@ Logs: `journalctl -u netmon -f`.
 
 Pings taken while a speedtest runs are flagged and never count as `degraded`.
 
+## ISP outages
+
+Every 10 minutes the monitor asks [IODA](https://ioda.inetintel.cc.gatech.edu/) (Georgia Tech) for outage
+alerts on the ISP's network (`[isp] asn` in the config; free API, no key). The dashboard shows a light for
+the ISP, and incidents that overlap an ISP outage are marked, which tells a local problem (modem, line)
+apart from one affecting the whole ISP. IODA publishes with 10-30 minutes of delay, so the light and the
+marks catch up after the fact.
+
 ## Speedtest
 
 Downloads from / uploads to `speed.cloudflare.com` with parallel streams for a fixed duration. The Pi 3

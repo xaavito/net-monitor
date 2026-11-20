@@ -1,3 +1,4 @@
+import json
 import random
 import re
 import os
@@ -9,9 +10,11 @@ import sys
 import threading
 import time
 import urllib.request
+from urllib.parse import urlencode
 from dataclasses import dataclass
 
 USER_AGENT = "netmon/0.1"
+IODA_ALERTS_URL = "https://api.ioda.inetintel.cc.gatech.edu/v2/outages/alerts"
 LOSS_RE = re.compile(r"([\d.]+)% packet loss")
 RTT_RE = re.compile(r"= ([\d.]+)/([\d.]+)/([\d.]+)(?:/([\d.]+))? ms")
 
@@ -105,6 +108,15 @@ def http(name, url, timeout):
     except Exception as e:
         return Sample("http", name, False, detail=str(e)[:200])
     return Sample("http", name, status < 400, (time.perf_counter() - start) * 1000, detail=str(status))
+
+
+def ioda_alerts(asn, since, until, timeout=20):
+    """IODA outage alerts for an ISP: a non-normal level opens an outage, the next normal one closes it."""
+    query = urlencode({"entityType": "asn", "entityCode": asn, "from": int(since), "until": int(until)})
+    request = urllib.request.Request(f"{IODA_ALERTS_URL}?{query}", headers={"User-Agent": USER_AGENT})
+    with _open(request, timeout) as response:
+        data = json.load(response)["data"]
+    return [(a["time"], a["datasource"], a["level"], a["value"], a["historyValue"]) for a in data]
 
 
 def _download(make_request, deadline, totals, index):

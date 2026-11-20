@@ -24,7 +24,7 @@ def serve(config, db, monitor):
                 "/api/status": lambda: status(db, monitor),
                 "/api/series": lambda: series(db, params.get("kind", "ping"), hours(params), interval),
                 "/api/speedtests": lambda: speedtests(db, hours(params)),
-                "/api/incidents": lambda: incidents(db, hours(params), interval),
+                "/api/incidents": lambda: incidents(db, hours(params), interval, config["isp"]),
             }
             if url.path in routes:
                 return self._json(routes[url.path]())
@@ -91,6 +91,48 @@ def status(db, monitor):
         "samples": [dict(s) for s in samples],
         "speedtest": dict(speed) if speed else None,
         "uptime_24h": (day["ok"] / day["total"] * 100) if day["total"] else None,
+        "isp": isp_status(db, monitor),
+    }
+
+
+def isp_outages(db, since, cfg):
+    """Folds IODA alerts into outages per datasource; `end` is None while one is ongoing."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT ts, datasource, level FROM isp_alerts WHERE ts >= ? ORDER BY ts", (since - 7 * 86400,)
+        ).fetchall()
+    now = time.time()
+    max_seconds = cfg["max_outage_hours"] * 3600
+    ongoing, result = {}, []
+    for r in rows:
+        current = ongoing.get(r["datasource"])
+        if r["level"] == "normal":
+            if current:
+                current["end"] = r["ts"]
+                result.append(ongoing.pop(r["datasource"]))
+        elif current:
+            current["level"] = "critical" if "critical" in (current["level"], r["level"]) else r["level"]
+        else:
+            ongoing[r["datasource"]] = {"datasource": r["datasource"], "level": r["level"], "start": r["ts"], "end": None}
+    result.extend(ongoing.values())
+    # IODA re-baselines slowly, so a signal that settles lower stays "critical" for days without an outage
+    return [o for o in result if (o["end"] or now) - o["start"] <= max_seconds and (o["end"] or now) >= since]
+
+
+def isp_status(db, monitor):
+    cfg = monitor.config["isp"]
+    if not cfg["asn"]:
+        return None
+    stale = monitor.isp_checked is None or time.time() - monitor.isp_checked > cfg["interval_minutes"] * 60 * 3
+    ongoing = [o for o in isp_outages(db, time.time(), cfg) if o["end"] is None]
+    level = "critical" if any(o["level"] == "critical" for o in ongoing) else "warning" if ongoing else "normal"
+    return {
+        "name": cfg["name"],
+        "asn": cfg["asn"],
+        "level": "unknown" if stale else level,
+        "outages": ongoing,
+        "checked": monitor.isp_checked,
+        "error": monitor.isp_error,
     }
 
 
@@ -125,7 +167,7 @@ def speedtests(db, hours):
     return [dict(r) for r in rows]
 
 
-def incidents(db, hours, interval):
+def incidents(db, hours, interval, isp_cfg):
     """Collapses consecutive non-ok cycles into incidents; gaps in the data become 'no_data'."""
     with db.connect() as conn:
         rows = conn.execute(
@@ -153,7 +195,11 @@ def incidents(db, hours, interval):
                        "reasons": [r["reason"]] if r["reason"] else []}
             result.append(current)
         prev_ts = r["ts"]
+    outages = isp_outages(db, time.time() - hours * 3600, isp_cfg) if isp_cfg["asn"] else []
+    now = time.time()
     for i in result:
         i["reasons"] = i["reasons"][:5]
         i["duration"] = i["end"] - i["start"]
+        # IODA bins are 5-10 minutes wide
+        i["isp_outage"] = any(o["start"] <= i["end"] + 600 and (o["end"] or now) >= i["start"] - 600 for o in outages)
     return list(reversed(result))

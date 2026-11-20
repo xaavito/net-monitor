@@ -101,6 +101,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .l-warn .dot { background: var(--warning); }
 .l-bad .dot { background: var(--critical); }
 
+.badge { display: inline-block; padding: 0 6px; border-radius: 6px; border: 1px solid var(--critical); color: var(--ink); font-size: 12px; }
+
 main { padding: 16px 24px 32px; display: grid; gap: 16px; max-width: 1400px; margin: 0 auto; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
 .tile, .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; min-width: 0; }

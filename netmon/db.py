@@ -29,6 +29,15 @@ CREATE TABLE IF NOT EXISTS speedtests (
     up_mbps REAL,
     detail TEXT
 );
+
+CREATE TABLE IF NOT EXISTS isp_alerts (
+    ts REAL NOT NULL,
+    datasource TEXT NOT NULL,
+    level TEXT NOT NULL,
+    value REAL,
+    history_value REAL,
+    PRIMARY KEY (ts, datasource)
+);
 """
 
 
@@ -67,7 +76,11 @@ class Database:
         with self.connect() as conn:
             conn.execute("INSERT INTO speedtests VALUES (?, ?, ?, ?, ?)", (ts, int(ok), down_mbps, up_mbps, detail))
 
+    def save_isp_alerts(self, alerts):
+        with self.connect() as conn:
+            conn.executemany("INSERT OR IGNORE INTO isp_alerts VALUES (?, ?, ?, ?, ?)", alerts)
+
     def prune(self, before_ts):
         with self.connect() as conn:
-            for table in ("samples", "cycles", "speedtests"):
+            for table in ("samples", "cycles", "speedtests", "isp_alerts"):
                 conn.execute(f"DELETE FROM {table} WHERE ts < ?", (before_ts,))
