@@ -8,8 +8,7 @@ DEFAULTS = {
     "dns": {"timeout_seconds": 2, "domains": ["google.com"], "servers": []},
     "http": {"timeout_seconds": 5, "targets": []},
     "speedtest": {"enabled": True, "interval_minutes": 60, "duration_seconds": 8, "streams": 4},
-    # mode: "off", "dry_run" (only logs what it would do) or "on"
-    "modem_reboot": {"mode": "off", "user": "admin", "password": "", "degraded_minutes": 15,
+    "modem_reboot": {"enabled": False, "user": "admin", "password": "", "degraded_minutes": 15,
                      "min_hours_between": 6, "nightly_at": ""},
     "isp": {"name": "ISP", "asn": 0, "interval_minutes": 10, "max_outage_hours": 12},
     "thresholds": {"degraded_loss_pct": 5, "degraded_latency_ms": 150, "degraded_lan_latency_ms": 30},

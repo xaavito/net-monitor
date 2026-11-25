@@ -95,7 +95,7 @@ def status(db, monitor):
         "speedtest": dict(speed) if speed else None,
         "uptime_24h": (day["ok"] / day["total"] * 100) if day["total"] else None,
         "isp": isp_status(db, monitor),
-        "modem_reboot": monitor.config["modem_reboot"]["mode"] if monitor.modem else "off",
+        "modem_reboot": bool(monitor.config["modem_reboot"]["enabled"] and monitor.modem),
     }
 
 
@@ -204,7 +204,7 @@ def incidents(db, hours, interval, isp_cfg):
             "SELECT * FROM modem_reboots WHERE ts >= ? ORDER BY ts", (time.time() - hours * 3600,)
         ).fetchall()
     for r in reboots:
-        verdict = "dry run" if r["dry_run"] else "sent" if r["ok"] else "failed: " + (r["detail"] or "")
+        verdict = "sent" if r["ok"] else "failed: " + (r["detail"] or "")
         result.append({"state": "modem_reboot", "start": r["ts"], "end": r["ts"], "reasons": [f"{r['trigger']} ({verdict})"]})
     result.sort(key=lambda i: i["start"])
     outages = isp_outages(db, time.time() - hours * 3600, isp_cfg) if isp_cfg["asn"] else []

@@ -1,6 +1,6 @@
 # net-monitor
 
-Home internet health monitor meant to run 24/7 on a Raspberry Pi. Every cycle it pings the router and
+Home internet health monitor meant to run 24/7 on the home server. Every cycle it pings the router and
 a few public hosts, queries several DNS resolvers, and makes HTTP requests; every hour it runs a
 speedtest. Results go to SQLite and a LAN-only dashboard shows latency, loss, DNS/HTTP times,
 speedtests and incidents.
@@ -17,14 +17,14 @@ python3 -m netmon -c config.toml
 
 Dashboard on `http://<host>:8080`. `?hours=1` in the URL picks the range.
 
-## Deploy to the Pi
+## Deploy to the server
 
 ```bash
-deploy/deploy.sh          # ssh host "pi" by default
+deploy/deploy.sh          # ssh host "server" by default
 ```
 
 Copies the app with rsync and installs/restarts the `netmon` systemd service. `config.toml` is created on
-the Pi only the first time (speedtest every 3 h) and never overwritten. The Pi runs ufw, so the dashboard
+the server only the first time (speedtest every 3 h) and never overwritten. The server runs ufw, so the dashboard
 port needs a LAN-only rule:
 
 ```bash
@@ -56,13 +56,19 @@ marks catch up after the fact.
 
 ## Speedtest
 
-Downloads from / uploads to `speed.cloudflare.com` with parallel streams for a fixed duration. The Pi 3
-Model B has 10/100 Ethernet, so it measures at most ~92 down / ~84 up; it detects degradation below that,
-not the full plan speed.
+Downloads from / uploads to `speed.cloudflare.com` with parallel streams for a fixed duration, and
+measures latency idle and under load (bufferbloat).
+
+## Modem reboot
+
+With `[modem_reboot] enabled = true`, the monitor reboots the ISP modem over its SSH CLI (`set reboot 1`
+on the Movistar Askey RTF8115VW) when the modem hop stays slow or unreachable for `degraded_minutes`,
+at most once every `min_hours_between`. The dashboard also gets a "Reboot modem" button. The password
+lives only in `config.toml` on the server.
 
 ## Roadmap
 
 1. ~~Local MVP: checks, SQLite, dashboard~~
-2. ~~Deploy on the Pi 3 as a systemd service (lighter than Docker on 1 GB of RAM)~~
+2. ~~Deploy as a systemd service (first on a Pi 3, now on the home server)~~
 3. Alerts on incidents (Telegram / ntfy) once there is a week of data to tune thresholds
 4. Public IP tracking, daily/weekly report, CSV export

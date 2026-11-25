@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Copies the app to the Pi and (re)installs the systemd service. Usage: deploy/deploy.sh [ssh-host]
+# Copies the app to the server and (re)installs the systemd service. Usage: deploy/deploy.sh [ssh-host]
 set -euo pipefail
-HOST="${1:-pi}"
+HOST="${1:-server}"
 DIR=net-monitor
 cd "$(dirname "$0")/.."
 
@@ -10,7 +10,7 @@ ssh "$HOST" "bash -s" <<REMOTE
 set -euo pipefail
 cd ~/$DIR
 mkdir -p data
-# config.toml lives only on the Pi; created once from the example with Pi-specific overrides
+# config.toml lives only on the server; created once from the example with server-specific overrides
 if [ ! -f config.toml ]; then
   sed 's/^interval_minutes = 60/interval_minutes = 180/' config.example.toml > config.toml
 fi

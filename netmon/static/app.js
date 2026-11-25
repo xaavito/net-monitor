@@ -189,8 +189,7 @@ async function loadStatus() {
   document.getElementById("t-speed-sub").textContent = s.speedtest ? `Mbps · ${time(s.speedtest.ts)}` : "";
 
   const rebootBtn = document.getElementById("modem-reboot-btn");
-  rebootBtn.hidden = s.modem_reboot === "off";
-  rebootBtn.textContent = s.modem_reboot === "dry_run" ? "Reboot modem (dry run)" : "Reboot modem";
+  rebootBtn.hidden = !s.modem_reboot;
 
   const btn = document.getElementById("speedtest-btn");
   btn.disabled = s.speedtest_running;

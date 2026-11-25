@@ -37,7 +37,6 @@ CREATE TABLE IF NOT EXISTS modem_reboots (
     ts REAL PRIMARY KEY,
     trigger TEXT NOT NULL,
     ok INTEGER NOT NULL,
-    dry_run INTEGER NOT NULL,
     detail TEXT
 );
 
@@ -63,6 +62,9 @@ class Database:
             for column in ("idle_ms", "down_loaded_ms", "up_loaded_ms"):
                 if column not in columns:
                     conn.execute(f"ALTER TABLE speedtests ADD COLUMN {column} REAL")
+            if "dry_run" in {r["name"] for r in conn.execute("PRAGMA table_info(modem_reboots)")}:
+                conn.execute("DELETE FROM modem_reboots WHERE dry_run = 1")
+                conn.execute("ALTER TABLE modem_reboots DROP COLUMN dry_run")
 
     @contextmanager
     def connect(self):
@@ -100,13 +102,13 @@ class Database:
         with self.connect() as conn:
             conn.executemany("INSERT OR IGNORE INTO isp_alerts VALUES (?, ?, ?, ?, ?)", alerts)
 
-    def save_modem_reboot(self, ts, trigger, ok, dry_run, detail):
+    def save_modem_reboot(self, ts, trigger, ok, detail):
         with self.connect() as conn:
-            conn.execute("INSERT INTO modem_reboots VALUES (?, ?, ?, ?, ?)", (ts, trigger, int(ok), int(dry_run), detail))
+            conn.execute("INSERT INTO modem_reboots (ts, trigger, ok, detail) VALUES (?, ?, ?, ?)", (ts, trigger, int(ok), detail))
 
-    def last_modem_reboot(self, dry_run):
+    def last_modem_reboot(self):
         with self.connect() as conn:
-            row = conn.execute("SELECT MAX(ts) FROM modem_reboots WHERE ok = 1 AND dry_run = ?", (int(dry_run),)).fetchone()
+            row = conn.execute("SELECT MAX(ts) FROM modem_reboots WHERE ok = 1").fetchone()
         return row[0]
 
     def prune(self, before_ts):

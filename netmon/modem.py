@@ -6,8 +6,8 @@ from pathlib import Path
 ASKPASS = Path(__file__).parent / "askpass.sh"
 
 
-def reboot(host, user, password, known_hosts, dry_run=False):
-    """Reboots the modem through its reduced SSH CLI (Askey RTF8115VW: `set reboot`). Returns the CLI output."""
+def reboot(host, user, password, known_hosts):
+    """Reboots the modem through its reduced SSH CLI (Askey RTF8115VW: `set reboot 1`). Returns the CLI output."""
     # The CLI only answers on an interactive session, and its dropbear only offers ssh-rsa host keys
     cmd = [
         "ssh", "-tt",
@@ -18,12 +18,11 @@ def reboot(host, user, password, known_hosts, dry_run=False):
         f"{user}@{host}",
     ]
     env = {**os.environ, "SSH_ASKPASS": str(ASKPASS), "SSH_ASKPASS_REQUIRE": "force", "NETMON_MODEM_PASSWORD": password}
-    command = "show device_model" if dry_run else "set reboot"
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             env=env, start_new_session=True)
     try:
         time.sleep(5)
-        proc.stdin.write(f"{command}\r\n".encode())
+        proc.stdin.write(b"set reboot 1\r\n")
         proc.stdin.flush()
         time.sleep(5)
         proc.stdin.write(b"exit\r\n")

@@ -48,10 +48,10 @@ streams = 4
 
 [modem_reboot]
 # Reboots the ISP modem over its SSH CLI when it stays degraded or unreachable. Tested on the Movistar
-# Askey RTF8115VW. "off", "dry_run" (only logs what it would do) or "on".
-mode = "off"
+# Askey RTF8115VW. Also enables the "Reboot modem" button on the dashboard.
+enabled = false
 user = "admin"
-# The router password printed on the modem's sticker. Keep it only in the config on the Pi.
+# The router password printed on the modem's sticker. Keep it only in the config on the server.
 password = ""
 degraded_minutes = 15
 min_hours_between = 6

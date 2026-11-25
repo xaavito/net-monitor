@@ -22,7 +22,7 @@ class Monitor:
         self.speedtest_running = threading.Event()
         self.stop = threading.Event()
         self.domains = itertools.cycle(config["dns"]["domains"])
-        # Cycles are buffered and written in batches to spare the Pi's SD card
+        # Cycles are buffered and written in batches to spare the disk
         self.pending = []
         self.pending_lock = threading.Lock()
         self.latest = None
@@ -121,7 +121,7 @@ class Monitor:
 
     def _maybe_reboot_modem(self, samples, during_speedtest):
         cfg = self.config["modem_reboot"]
-        if cfg["mode"] == "off" or not self.modem:
+        if not cfg["enabled"] or not self.modem:
             return
         now = time.time()
         if cfg["nightly_at"] and time.strftime("%H:%M") == cfg["nightly_at"] and self.last_nightly != time.strftime("%F"):
@@ -142,8 +142,7 @@ class Monitor:
         self.modem_bad_since = self.modem_bad_since or now
         if now - self.modem_bad_since < cfg["degraded_minutes"] * 60:
             return
-        # Dry runs keep their own cooldown so they log what "on" would do, not one reboot per window
-        last = self.db.last_modem_reboot(cfg["mode"] != "on")
+        last = self.db.last_modem_reboot()
         if last and now - last < cfg["min_hours_between"] * 3600:
             return
         minutes = (now - self.modem_bad_since) / 60
@@ -153,21 +152,20 @@ class Monitor:
     def reboot_modem(self, trigger):
         """Returns (ok, detail); runs one reboot at a time."""
         cfg = self.config["modem_reboot"]
-        dry_run = cfg["mode"] != "on"
-        if not self.modem or not cfg["password"]:
-            return False, "modem address or password not configured"
+        if not cfg["enabled"] or not self.modem or not cfg["password"]:
+            return False, "modem reboot disabled, or modem address or password not configured"
         if not self.modem_rebooting.acquire(blocking=False):
             return False, "a reboot is already running"
         try:
             known_hosts = Path(self.config["monitor"]["db_path"]).parent / "modem_known_hosts"
-            detail = modem_cli.reboot(self.modem, cfg["user"], cfg["password"], known_hosts, dry_run)
+            detail = modem_cli.reboot(self.modem, cfg["user"], cfg["password"], known_hosts)
             ok = True
         except Exception as e:
             ok, detail = False, str(e)[:300]
         finally:
             self.modem_rebooting.release()
-        self.db.save_modem_reboot(time.time(), trigger, ok, dry_run, detail[-300:])
-        log.warning("modem reboot%s (%s): %s", " [dry run]" if dry_run else "", trigger, "ok" if ok else detail)
+        self.db.save_modem_reboot(time.time(), trigger, ok, detail[-300:])
+        log.warning("modem reboot (%s): %s", trigger, "sent" if ok else detail)
         return ok, detail
 
     def flush(self):
