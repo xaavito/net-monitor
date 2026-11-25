@@ -31,6 +31,9 @@ def serve(config, db, monitor):
             self._static(url.path)
 
         def do_POST(self):
+            if urlparse(self.path).path == "/api/modem/reboot":
+                ok, detail = monitor.reboot_modem("manual, from the dashboard")
+                return self._json({"ok": ok, "detail": detail}, 200 if ok else 409)
             if urlparse(self.path).path != "/api/speedtest":
                 return self._json({"error": "not found"}, 404)
             if monitor.speedtest_running.is_set():
@@ -92,6 +95,7 @@ def status(db, monitor):
         "speedtest": dict(speed) if speed else None,
         "uptime_24h": (day["ok"] / day["total"] * 100) if day["total"] else None,
         "isp": isp_status(db, monitor),
+        "modem_reboot": monitor.config["modem_reboot"]["mode"] if monitor.modem else "off",
     }
 
 
@@ -195,6 +199,14 @@ def incidents(db, hours, interval, isp_cfg):
                        "reasons": [r["reason"]] if r["reason"] else []}
             result.append(current)
         prev_ts = r["ts"]
+    with db.connect() as conn:
+        reboots = conn.execute(
+            "SELECT * FROM modem_reboots WHERE ts >= ? ORDER BY ts", (time.time() - hours * 3600,)
+        ).fetchall()
+    for r in reboots:
+        verdict = "dry run" if r["dry_run"] else "sent" if r["ok"] else "failed: " + (r["detail"] or "")
+        result.append({"state": "modem_reboot", "start": r["ts"], "end": r["ts"], "reasons": [f"{r['trigger']} ({verdict})"]})
+    result.sort(key=lambda i: i["start"])
     outages = isp_outages(db, time.time() - hours * 3600, isp_cfg) if isp_cfg["asn"] else []
     now = time.time()
     for i in result:

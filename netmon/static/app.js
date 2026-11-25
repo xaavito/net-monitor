@@ -2,6 +2,7 @@ const REFRESH_MS = 30000;
 const STATE_LABELS = {
   ok: "Online", degraded: "Degraded", dns_down: "DNS down", internet_down: "Internet down",
   lan_down: "Router unreachable", no_data: "No data", stale: "Monitor not reporting",
+  modem_reboot: "Modem reboot",
 };
 
 const LAMPS = { ok: "green", degraded: "yellow", dns_down: "yellow", internet_down: "red", lan_down: "red", stale: "red" };
@@ -34,11 +35,13 @@ async function api(path) {
   return res.json();
 }
 
-const seriesColor = (index) => css(`--series-${(index % 4) + 1}`);
+const seriesColor = (index) => css(`--series-${(index % 5) + 1}`);
+const LOCAL = ["Gateway", "Modem"];
 
-// Gateway first so the router keeps slot 1; the rest are sorted so colors stay stable
+// Gateway and modem first so they keep their slots; the rest are sorted so colors stay stable
 function orderTargets(targets) {
-  return [...targets].sort((a, b) => (a === "Gateway" ? -1 : b === "Gateway" ? 1 : a.localeCompare(b)));
+  const rank = (t) => (LOCAL.includes(t) ? LOCAL.indexOf(t) : LOCAL.length);
+  return [...targets].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 
 function drawChart(id, x, seriesList, { min = 0, max } = {}) {
@@ -87,6 +90,12 @@ async function loadCharts() {
     { label: "Download", color: css("--series-1"), data: ok.map((s) => s.down_mbps), points: true },
     { label: "Upload", color: css("--series-2"), data: ok.map((s) => s.up_mbps), points: true },
   ]);
+  const loaded = ok.filter((s) => s.idle_ms != null);
+  drawChart("c-loaded", loaded.map((s) => s.ts), [
+    { label: "Idle", color: css("--series-3"), data: loaded.map((s) => s.idle_ms), points: true },
+    { label: "During download", color: css("--series-1"), data: loaded.map((s) => s.down_loaded_ms), points: true },
+    { label: "During upload", color: css("--series-2"), data: loaded.map((s) => s.up_loaded_ms), points: true },
+  ]);
 }
 
 const median = (values) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
@@ -103,6 +112,7 @@ function evaluateLayer(name, list, thresholds) {
   const latency = median(up.map((x) => x.latency_ms));
   // HTTP includes the TLS handshake, so only pings are held to the latency threshold
   if (name === "Internet" && latency >= thresholds.degraded_latency_ms) return { level: "warn", detail: `${fmt(latency)} ms` };
+  if (["Router", "Modem"].includes(name) && latency >= thresholds.degraded_lan_latency_ms) return { level: "warn", detail: `${fmt(latency)} ms` };
   return { level: "good", detail: `${fmt(latency, latency < 10 ? 1 : 0)} ms` };
 }
 
@@ -132,7 +142,8 @@ function renderOverview(state, s) {
   const pings = samples.filter((x) => x.kind === "ping");
   const layers = [
     ["Router", pings.filter((x) => x.target === "Gateway")],
-    ["Internet", pings.filter((x) => x.target !== "Gateway")],
+    ...(pings.some((x) => x.target === "Modem") ? [["Modem", pings.filter((x) => x.target === "Modem")]] : []),
+    ["Internet", pings.filter((x) => !LOCAL.includes(x.target))],
     ["DNS", samples.filter((x) => x.kind === "dns")],
     ["Web", samples.filter((x) => x.kind === "http")],
   ];
@@ -169,13 +180,17 @@ async function loadStatus() {
 
   const pings = s.samples.filter((x) => x.kind === "ping");
   const gw = pings.find((x) => x.target === "Gateway");
-  const ext = pings.filter((x) => x.target !== "Gateway" && x.ok).map((x) => x.latency_ms).sort((a, b) => a - b);
+  const ext = pings.filter((x) => !LOCAL.includes(x.target) && x.ok).map((x) => x.latency_ms).sort((a, b) => a - b);
   document.getElementById("t-uptime").textContent = s.uptime_24h == null ? "–" : `${s.uptime_24h.toFixed(2)}%`;
   document.getElementById("t-gateway").textContent = gw?.ok ? `${fmt(gw.latency_ms, 1)} ms` : gw ? "down" : "–";
   document.getElementById("t-internet").textContent = ext.length ? `${fmt(ext[Math.floor(ext.length / 2)])} ms` : "down";
   document.getElementById("t-internet-sub").textContent = "median across ping targets";
   document.getElementById("t-speed").textContent = s.speedtest ? `${fmt(s.speedtest.down_mbps)} ↓ ${fmt(s.speedtest.up_mbps)} ↑` : "–";
   document.getElementById("t-speed-sub").textContent = s.speedtest ? `Mbps · ${time(s.speedtest.ts)}` : "";
+
+  const rebootBtn = document.getElementById("modem-reboot-btn");
+  rebootBtn.hidden = s.modem_reboot === "off";
+  rebootBtn.textContent = s.modem_reboot === "dry_run" ? "Reboot modem (dry run)" : "Reboot modem";
 
   const btn = document.getElementById("speedtest-btn");
   btn.disabled = s.speedtest_running;
@@ -231,6 +246,18 @@ document.querySelectorAll("#ranges button").forEach((btn) => {
     document.querySelectorAll("#ranges button").forEach((b) => b.classList.toggle("active", b === btn));
     refresh();
   });
+});
+
+document.getElementById("modem-reboot-btn").addEventListener("click", async (e) => {
+  if (!confirm("Reboot the ISP modem? Internet drops for a few minutes.")) return;
+  e.target.disabled = true;
+  try {
+    const res = await (await fetch("/api/modem/reboot", { method: "POST" })).json();
+    alert(res.ok ? "Reboot sent." : `Reboot failed: ${res.detail}`);
+  } finally {
+    e.target.disabled = false;
+    loadIncidents();
+  }
 });
 
 document.getElementById("speedtest-btn").addEventListener("click", async () => {

@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import random
 import re
@@ -53,6 +54,21 @@ def default_gateway():
     except OSError:
         pass
     return None
+
+
+def private_hop(ttl, probe_host="1.1.1.1"):
+    """Address of the router `ttl` hops away, if it is a private one (a modem behind the gateway)."""
+    ttl_flag = "-m" if sys.platform == "darwin" else "-t"
+    wait = "1000" if sys.platform == "darwin" else "1"
+    try:
+        out = subprocess.run(["ping", "-n", "-c", "1", "-W", wait, ttl_flag, str(ttl), probe_host],
+                             capture_output=True, text=True, timeout=5).stdout
+    except subprocess.TimeoutExpired:
+        return None
+    match = re.search(r"[Ff]rom (\d+\.\d+\.\d+\.\d+)", out)
+    if not match:
+        return None
+    return match.group(1) if ipaddress.ip_address(match.group(1)).is_private else ""
 
 
 def ping(name, host, count):
@@ -156,8 +172,19 @@ def _measure(worker, make_request, duration, streams):
     return sum(totals) * 8 / (time.perf_counter() - start) / 1e6
 
 
-def speedtest(duration, streams):
-    """Throughput in Mbps against speed.cloudflare.com, with parallel streams."""
+def _loaded_ping(host, duration, measure):
+    """Runs `measure` while pinging `host`; returns its result and the average ping latency meanwhile."""
+    result = {}
+    pinger = threading.Thread(target=lambda: result.update(sample=ping("load", host, max(1, int(duration / 0.2) - 5))))
+    pinger.start()
+    value = measure()
+    pinger.join(duration + 10)
+    sample = result.get("sample")
+    return value, sample.latency_ms if sample else None
+
+
+def speedtest(duration, streams, latency_host="1.1.1.1"):
+    """Throughput in Mbps against speed.cloudflare.com, with parallel streams, plus latency idle and under load."""
     payload = random.randbytes(2_000_000)
 
     def down_request():
@@ -168,6 +195,8 @@ def speedtest(duration, streams):
         return urllib.request.Request("https://speed.cloudflare.com/__up", data=payload, method="POST",
                                       headers={"User-Agent": USER_AGENT, "Content-Type": "application/octet-stream"})
 
-    down = _measure(_download, down_request, duration, streams)
-    up = _measure(_upload, up_request, duration, streams)
-    return {"down_mbps": round(down, 2), "up_mbps": round(up, 2)}
+    idle = ping("idle", latency_host, 10).latency_ms
+    down, down_ms = _loaded_ping(latency_host, duration, lambda: _measure(_download, down_request, duration, streams))
+    up, up_ms = _loaded_ping(latency_host, duration, lambda: _measure(_upload, up_request, duration, streams))
+    return {"down_mbps": round(down, 2), "up_mbps": round(up, 2),
+            "idle_ms": idle, "down_loaded_ms": down_ms, "up_loaded_ms": up_ms}

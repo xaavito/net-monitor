@@ -12,6 +12,7 @@
   --series-2: #eb6834;
   --series-3: #1baf7a;
   --series-4: #eda100;
+  --series-5: #8a5cd1;
   --good: #0ca30c;
   --warning: #fab219;
   --serious: #ec835a;
@@ -31,6 +32,7 @@
     --series-2: #d95926;
     --series-3: #199e70;
     --series-4: #c98500;
+    --series-5: #9b72e0;
   }
 }
 :root[data-theme="dark"] {
@@ -46,6 +48,7 @@
   --series-2: #d95926;
   --series-3: #199e70;
   --series-4: #c98500;
+  --series-5: #9b72e0;
 }
 
 * { box-sizing: border-box; }
@@ -80,6 +83,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .s-degraded, .s-dns_down { --dot: var(--warning); }
 .s-no_data { --dot: var(--serious); }
 .s-internet_down, .s-lan_down, .s-stale { --dot: var(--critical); }
+.s-modem_reboot { --dot: var(--series-5); }
+[hidden] { display: none !important; }
 
 .overview { display: flex; gap: 24px; align-items: center; }
 .light {

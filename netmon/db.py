@@ -27,6 +27,17 @@ CREATE TABLE IF NOT EXISTS speedtests (
     ok INTEGER NOT NULL,
     down_mbps REAL,
     up_mbps REAL,
+    detail TEXT,
+    idle_ms REAL,
+    down_loaded_ms REAL,
+    up_loaded_ms REAL
+);
+
+CREATE TABLE IF NOT EXISTS modem_reboots (
+    ts REAL PRIMARY KEY,
+    trigger TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    dry_run INTEGER NOT NULL,
     detail TEXT
 );
 
@@ -48,6 +59,10 @@ class Database:
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(speedtests)")}
+            for column in ("idle_ms", "down_loaded_ms", "up_loaded_ms"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE speedtests ADD COLUMN {column} REAL")
 
     @contextmanager
     def connect(self):
@@ -72,15 +87,29 @@ class Database:
                  for ts, *_, samples in cycles for s in samples],
             )
 
-    def save_speedtest(self, ts, ok, down_mbps, up_mbps, detail):
+    def save_speedtest(self, ts, ok, detail, down_mbps=None, up_mbps=None,
+                       idle_ms=None, down_loaded_ms=None, up_loaded_ms=None):
         with self.connect() as conn:
-            conn.execute("INSERT INTO speedtests VALUES (?, ?, ?, ?, ?)", (ts, int(ok), down_mbps, up_mbps, detail))
+            conn.execute(
+                "INSERT INTO speedtests (ts, ok, detail, down_mbps, up_mbps, idle_ms, down_loaded_ms, up_loaded_ms)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (ts, int(ok), detail, down_mbps, up_mbps, idle_ms, down_loaded_ms, up_loaded_ms),
+            )
 
     def save_isp_alerts(self, alerts):
         with self.connect() as conn:
             conn.executemany("INSERT OR IGNORE INTO isp_alerts VALUES (?, ?, ?, ?, ?)", alerts)
 
+    def save_modem_reboot(self, ts, trigger, ok, dry_run, detail):
+        with self.connect() as conn:
+            conn.execute("INSERT INTO modem_reboots VALUES (?, ?, ?, ?, ?)", (ts, trigger, int(ok), int(dry_run), detail))
+
+    def last_modem_reboot(self, dry_run):
+        with self.connect() as conn:
+            row = conn.execute("SELECT MAX(ts) FROM modem_reboots WHERE ok = 1 AND dry_run = ?", (int(dry_run),)).fetchone()
+        return row[0]
+
     def prune(self, before_ts):
         with self.connect() as conn:
-            for table in ("samples", "cycles", "speedtests", "isp_alerts"):
+            for table in ("samples", "cycles", "speedtests", "isp_alerts", "modem_reboots"):
                 conn.execute(f"DELETE FROM {table} WHERE ts < ?", (before_ts,))

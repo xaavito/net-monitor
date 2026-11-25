@@ -14,6 +14,9 @@ port = 8080
 count = 5
 # "auto" detects the default gateway; set an IP to override, or "" to skip it.
 gateway = "auto"
+# The ISP modem when the gateway sits behind it (double NAT). "auto" uses the 2nd hop if it is a
+# private address; set an IP to override, or "" to skip it.
+modem = "auto"
 targets = [
   { name = "Cloudflare", host = "1.1.1.1" },
   { name = "Google", host = "8.8.8.8" },
@@ -43,6 +46,18 @@ interval_minutes = 60
 duration_seconds = 8
 streams = 4
 
+[modem_reboot]
+# Reboots the ISP modem over its SSH CLI when it stays degraded or unreachable. Tested on the Movistar
+# Askey RTF8115VW. "off", "dry_run" (only logs what it would do) or "on".
+mode = "off"
+user = "admin"
+# The router password printed on the modem's sticker. Keep it only in the config on the Pi.
+password = ""
+degraded_minutes = 15
+min_hours_between = 6
+# Optional daily reboot, "HH:MM" local time; "" disables it
+nightly_at = ""
+
 [isp]
 # Outages of the whole ISP, as detected by IODA (Georgia Tech). asn = 0 disables it.
 # Find yours with: whois $(curl -s https://api.ipify.org) | grep aut-num
@@ -55,3 +70,5 @@ max_outage_hours = 12
 [thresholds]
 degraded_loss_pct = 5
 degraded_latency_ms = 150
+# Router and modem are on the LAN: they should answer in a few ms
+degraded_lan_latency_ms = 30

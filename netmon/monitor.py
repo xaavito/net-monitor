@@ -3,13 +3,16 @@ import logging
 import statistics
 import threading
 import time
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
-from . import checks
+from . import checks, modem as modem_cli
 
 log = logging.getLogger("netmon")
 
 GATEWAY = "Gateway"
+MODEM = "Modem"
+LOCAL = (GATEWAY, MODEM)
 
 
 class Monitor:
@@ -28,6 +31,12 @@ class Monitor:
         gateway = config["ping"]["gateway"]
         self.gateway = checks.default_gateway() if gateway == "auto" else gateway or None
         log.info("gateway: %s", self.gateway or "none")
+        # None until detected: the 2nd hop is only known once the internet answers; "" means no modem
+        modem = config["ping"]["modem"]
+        self.modem = None if modem == "auto" else modem
+        self.modem_bad_since = None
+        self.modem_rebooting = threading.Lock()
+        self.last_nightly = None
 
     def start(self):
         threading.Thread(target=self._loop, name="checks", daemon=True).start()
@@ -82,10 +91,16 @@ class Monitor:
         ts = time.time()
         during_speedtest = self.speedtest_running.is_set()
         domain = next(self.domains)
+        if self.modem is None:
+            self.modem = checks.private_hop(2)
+            if self.modem is not None:
+                log.info("modem: %s", self.modem or "none")
         jobs = []
         with ThreadPoolExecutor(max_workers=16) as pool:
             if self.gateway:
                 jobs.append(pool.submit(checks.ping, GATEWAY, self.gateway, cfg["ping"]["count"]))
+            if self.modem:
+                jobs.append(pool.submit(checks.ping, MODEM, self.modem, cfg["ping"]["count"]))
             for t in cfg["ping"]["targets"]:
                 jobs.append(pool.submit(checks.ping, t["name"], t["host"], cfg["ping"]["count"]))
             for s in cfg["dns"]["servers"]:
@@ -102,6 +117,58 @@ class Monitor:
         self.latest = cycle
         if state != "ok":
             log.warning("%s: %s", state, reason)
+        self._maybe_reboot_modem(samples, during_speedtest)
+
+    def _maybe_reboot_modem(self, samples, during_speedtest):
+        cfg = self.config["modem_reboot"]
+        if cfg["mode"] == "off" or not self.modem:
+            return
+        now = time.time()
+        if cfg["nightly_at"] and time.strftime("%H:%M") == cfg["nightly_at"] and self.last_nightly != time.strftime("%F"):
+            self.last_nightly = time.strftime("%F")
+            self.reboot_modem("nightly")
+            return
+        gateway = next((s for s in samples if s.target == GATEWAY), None)
+        hop = next((s for s in samples if s.target == MODEM), None)
+        # Only a modem fault counts: with the gateway down the modem's state can't be seen
+        if during_speedtest or not gateway or not gateway.ok or not hop:
+            return
+        thresholds = self.config["thresholds"]
+        bad = not hop.ok or hop.loss_pct >= thresholds["degraded_loss_pct"] \
+            or hop.latency_ms >= thresholds["degraded_lan_latency_ms"]
+        if not bad:
+            self.modem_bad_since = None
+            return
+        self.modem_bad_since = self.modem_bad_since or now
+        if now - self.modem_bad_since < cfg["degraded_minutes"] * 60:
+            return
+        # Dry runs keep their own cooldown so they log what "on" would do, not one reboot per window
+        last = self.db.last_modem_reboot(cfg["mode"] != "on")
+        if last and now - last < cfg["min_hours_between"] * 3600:
+            return
+        minutes = (now - self.modem_bad_since) / 60
+        self.modem_bad_since = None
+        self.reboot_modem(f"modem degraded for {minutes:.0f} min")
+
+    def reboot_modem(self, trigger):
+        """Returns (ok, detail); runs one reboot at a time."""
+        cfg = self.config["modem_reboot"]
+        dry_run = cfg["mode"] != "on"
+        if not self.modem or not cfg["password"]:
+            return False, "modem address or password not configured"
+        if not self.modem_rebooting.acquire(blocking=False):
+            return False, "a reboot is already running"
+        try:
+            known_hosts = Path(self.config["monitor"]["db_path"]).parent / "modem_known_hosts"
+            detail = modem_cli.reboot(self.modem, cfg["user"], cfg["password"], known_hosts, dry_run)
+            ok = True
+        except Exception as e:
+            ok, detail = False, str(e)[:300]
+        finally:
+            self.modem_rebooting.release()
+        self.db.save_modem_reboot(time.time(), trigger, ok, dry_run, detail[-300:])
+        log.warning("modem reboot%s (%s): %s", " [dry run]" if dry_run else "", trigger, "ok" if ok else detail)
+        return ok, detail
 
     def flush(self):
         with self.pending_lock:
@@ -121,24 +188,29 @@ class Monitor:
         try:
             result = checks.speedtest(cfg["duration_seconds"], cfg["streams"])
             ok = result["down_mbps"] > 0
-            self.db.save_speedtest(ts, ok, result["down_mbps"], result["up_mbps"], None)
-            log.info("speedtest: %.1f down / %.1f up Mbps", result["down_mbps"], result["up_mbps"])
+            self.db.save_speedtest(ts, ok, None, **result)
+            log.info("speedtest: %.1f down / %.1f up Mbps, latency %s idle / %s down / %s up ms",
+                     result["down_mbps"], result["up_mbps"],
+                     result["idle_ms"], result["down_loaded_ms"], result["up_loaded_ms"])
         except Exception as e:
             log.exception("speedtest failed")
-            self.db.save_speedtest(ts, False, None, None, str(e)[:200])
+            self.db.save_speedtest(ts, False, str(e)[:200])
         finally:
             self.speedtest_running.clear()
 
 
 def classify(samples, thresholds, during_speedtest):
     gateway = next((s for s in samples if s.kind == "ping" and s.target == GATEWAY), None)
-    external = [s for s in samples if s.kind == "ping" and s.target != GATEWAY]
+    modem = next((s for s in samples if s.kind == "ping" and s.target == MODEM), None)
+    external = [s for s in samples if s.kind == "ping" and s.target not in LOCAL]
     dns = [s for s in samples if s.kind == "dns"]
     http = [s for s in samples if s.kind == "http"]
 
     if external and not any(s.ok for s in external):
         if gateway and not gateway.ok:
             return "lan_down", "gateway and every external host unreachable"
+        if modem and not modem.ok:
+            return "internet_down", "modem and every external host unreachable"
         return "internet_down", "every external host unreachable"
     if dns and not any(s.ok for s in dns):
         return "dns_down", "every DNS server failed"
@@ -147,14 +219,18 @@ def classify(samples, thresholds, during_speedtest):
     if during_speedtest or not external:
         return "ok", None
 
+    reasons = []
+    for hop in (gateway, modem):
+        if hop and hop.ok and (hop.loss_pct >= thresholds["degraded_loss_pct"]
+                               or hop.latency_ms >= thresholds["degraded_lan_latency_ms"]):
+            reasons.append(f"{hop.target.lower()} slow: {hop.latency_ms:.0f} ms, {hop.loss_pct:.0f}% loss")
     loss = statistics.mean(s.loss_pct for s in external)
     latency = statistics.median(s.latency_ms for s in external if s.ok)
-    reasons = []
     if loss >= thresholds["degraded_loss_pct"]:
         reasons.append(f"{loss:.0f}% packet loss")
     if latency >= thresholds["degraded_latency_ms"]:
         reasons.append(f"{latency:.0f} ms latency")
-    failing = [s.target for s in samples if not s.ok and s.target != GATEWAY]
+    failing = [s.target for s in samples if not s.ok and s.target not in LOCAL]
     if failing:
         reasons.append("failing: " + ", ".join(sorted(set(failing))))
     return ("degraded", "; ".join(reasons)) if reasons else ("ok", None)

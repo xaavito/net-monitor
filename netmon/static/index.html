@@ -23,6 +23,7 @@
         <button data-hours="168">7d</button>
         <button data-hours="720">30d</button>
       </div>
+      <button id="modem-reboot-btn" class="action" hidden>Reboot modem</button>
       <button id="speedtest-btn" class="action">Run speedtest</button>
     </div>
   </header>
@@ -64,10 +65,16 @@
         <div class="chart" id="c-http"></div>
       </section>
     </div>
-    <section class="card">
-      <h2>Speedtest <span class="unit">Mbps</span></h2>
-      <div class="chart" id="c-speed"></div>
-    </section>
+    <div class="grid2">
+      <section class="card">
+        <h2>Speedtest <span class="unit">Mbps</span></h2>
+        <div class="chart" id="c-speed"></div>
+      </section>
+      <section class="card">
+        <h2>Latency under load <span class="unit">ms</span></h2>
+        <div class="chart" id="c-loaded"></div>
+      </section>
+    </div>
 
     <div class="grid2">
       <section class="card">
