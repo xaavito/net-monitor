@@ -12,7 +12,7 @@ DEFAULTS = {
                      "min_hours_between": 6, "nightly_at": ""},
     "isp": {"name": "ISP", "asn": 0, "interval_minutes": 10, "max_outage_hours": 12},
     # db_path "" disables it; names maps IP or MAC address -> device name
-    "pihole": {"db_path": "", "window_minutes": 15, "names": {}},
+    "pihole": {"db_path": "", "window_minutes": 15, "names": {}, "signatures": {}},
     "thresholds": {"degraded_loss_pct": 5, "degraded_latency_ms": 150, "degraded_lan_latency_ms": 30},
 }
 

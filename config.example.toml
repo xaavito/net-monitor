@@ -78,6 +78,11 @@ window_minutes = 15
 # IPs are the reliable key there.
 # "192.168.68.65" = "Living room TV"
 
+[pihole.signatures]
+# Names a client that queried a matching domain in the last 24 h, whatever IP it has now
+"Streaming stick" = 'nflxvideo\.net$|googlevideo\.com$'
+"Smart bulb" = 'lifeaiot\.com$|tuya(us|eu)\.com$'
+
 [thresholds]
 degraded_loss_pct = 5
 degraded_latency_ms = 150

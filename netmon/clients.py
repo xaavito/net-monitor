@@ -14,6 +14,7 @@ class PiholeClients:
     def __init__(self, cfg):
         self.db_path = cfg["db_path"]
         self.names = {key.lower(): name for key, name in cfg["names"].items()}
+        self.signatures = [(name, re.compile(pattern)) for name, pattern in cfg["signatures"].items()]
         self.window = cfg["window_minutes"] * 60
         self.cache = {}
         self.lock = threading.Lock()
@@ -47,8 +48,23 @@ class PiholeClients:
             macs = dict(conn.execute(
                 "SELECT a.ip, n.hwaddr FROM network_addresses a JOIN network n ON n.id = a.network_id"
             ).fetchall())
+            top_ips = [r[0] for r in conn.execute(
+                "SELECT client FROM queries WHERE timestamp BETWEEN ? AND ? GROUP BY client ORDER BY count(*) DESC LIMIT 5",
+                (start, ts),
+            )]
+            day = conn.execute(
+                f"SELECT DISTINCT client, domain FROM queries WHERE timestamp BETWEEN ? AND ? "
+                f"AND client IN ({','.join('?' * len(top_ips))})",
+                (ts - 86400, ts, *top_ips),
+            ).fetchall() if top_ips and self.signatures else []
         finally:
             conn.close()
+        # IPs move between devices, so a device is also recognized by what it queried in the last day
+        guessed = {}
+        for ip, domain in day:
+            for name, pattern in self.signatures:
+                if ip not in guessed and pattern.search(domain):
+                    guessed[ip] = name
         clients = {}
         for client, domain, recent in rows:
             c = clients.setdefault(client, {"recent": 0, "base": 0, "torrent": 0, "domains": {}})
@@ -66,9 +82,12 @@ class PiholeClients:
                 continue
             # The mesh rewrites client MACs (and so vendors) behind its nodes: IP names are the reliable ones
             mac = (macs.get(ip) or "").lower()
+            # The window itself beats the last day: an IP may have changed hands in between
+            recent_guess = next((name for name, pattern in self.signatures
+                                 for domain in c["domains"] if pattern.search(domain)), None)
             result.append({
                 "ip": ip,
-                "name": self.names.get(ip) or self.names.get(mac),
+                "name": self.names.get(ip) or self.names.get(mac) or recent_guess or guessed.get(ip),
                 "queries": c["recent"],
                 # Average of the same window length over the previous hour
                 "usual": round(c["base"] * self.window / 3600),
