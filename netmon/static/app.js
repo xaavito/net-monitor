@@ -215,9 +215,19 @@ async function loadIncidents() {
         <td>${time(i.start)}</td>
         <td>${duration(i.duration)}</td>
         <td><span class="state s-${i.state}">${STATE_LABELS[i.state] ?? i.state}</span></td>
-        <td class="muted">${i.isp_outage ? `<span class="badge">${escape(ispName)} outage too</span> ` : ""}${i.reasons.map(escape).join("<br>")}</td>
+        <td class="muted">${i.isp_outage ? `<span class="badge">${escape(ispName)} outage too</span> ` : ""}${i.reasons.map(escape).join("<br>")}${before(i.before)}</td>
       </tr>`).join("")
     : '<tr><td colspan="4" class="muted">No incidents in this range</td></tr>';
+}
+
+function before(clients) {
+  if (!clients?.length) return "";
+  const rows = clients.map((c) => {
+    const who = c.name ? `${escape(c.name)} <span class="muted">${escape(c.ip)}</span>` : escape(c.ip);
+    const torrent = c.torrent ? ' <span class="badge">torrent</span>' : "";
+    return `<li>${who}${torrent}: ${c.queries} queries (usual ${c.usual}) · ${c.domains.map(escape).join(", ")}</li>`;
+  });
+  return `<details class="before"><summary>Clients before</summary><ul>${rows.join("")}</ul></details>`;
 }
 
 function escape(text) {

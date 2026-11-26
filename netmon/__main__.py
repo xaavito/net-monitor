@@ -4,6 +4,7 @@ import signal
 import sys
 
 from . import config as config_module
+from .clients import PiholeClients
 from .db import Database
 from .monitor import Monitor
 from .web import serve
@@ -27,7 +28,7 @@ def main():
 
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
-    serve(config, db, monitor)
+    serve(config, db, monitor, PiholeClients(config["pihole"]))
 
 
 if __name__ == "__main__":

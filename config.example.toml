@@ -67,6 +67,17 @@ interval_minutes = 10
 # Longer "outages" are IODA re-baselining after a lasting drop, not real ones
 max_outage_hours = 12
 
+[pihole]
+# Pi-hole's query log on this same host, used to show which LAN clients were active right before each
+# incident. The netmon user needs read access: sudo usermod -aG pihole $USER. "" disables it.
+db_path = ""
+window_minutes = 15
+
+[pihole.names]
+# Device names by IP (reserve it in the router) or MAC. A mesh may rewrite MACs behind its nodes, so
+# IPs are the reliable key there.
+# "192.168.68.65" = "Living room TV"
+
 [thresholds]
 degraded_loss_pct = 5
 degraded_latency_ms = 150

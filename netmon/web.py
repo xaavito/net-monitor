@@ -13,7 +13,7 @@ MAX_POINTS = 600
 log = logging.getLogger("netmon.web")
 
 
-def serve(config, db, monitor):
+def serve(config, db, monitor, clients):
     interval = config["monitor"]["interval_seconds"]
 
     class Handler(BaseHTTPRequestHandler):
@@ -24,7 +24,7 @@ def serve(config, db, monitor):
                 "/api/status": lambda: status(db, monitor),
                 "/api/series": lambda: series(db, params.get("kind", "ping"), hours(params), interval),
                 "/api/speedtests": lambda: speedtests(db, hours(params)),
-                "/api/incidents": lambda: incidents(db, hours(params), interval, config["isp"]),
+                "/api/incidents": lambda: incidents(db, hours(params), interval, config["isp"], clients),
             }
             if url.path in routes:
                 return self._json(routes[url.path]())
@@ -171,7 +171,10 @@ def speedtests(db, hours):
     return [dict(r) for r in rows]
 
 
-def incidents(db, hours, interval, isp_cfg):
+ONSET_QUIET_SECONDS = 600
+
+
+def incidents(db, hours, interval, isp_cfg, clients=None):
     """Collapses consecutive non-ok cycles into incidents; gaps in the data become 'no_data'."""
     with db.connect() as conn:
         rows = conn.execute(
@@ -199,6 +202,14 @@ def incidents(db, hours, interval, isp_cfg):
                        "reasons": [r["reason"]] if r["reason"] else []}
             result.append(current)
         prev_ts = r["ts"]
+    # Only incidents after a quiet stretch get the clients snapshot: flapping ones share the first one's
+    last_end = None
+    for i in result:
+        if i["state"] == "no_data":
+            continue
+        if clients and (last_end is None or i["start"] - last_end >= ONSET_QUIET_SECONDS):
+            i["before"] = clients.before(i["start"])
+        last_end = i["end"]
     with db.connect() as conn:
         reboots = conn.execute(
             "SELECT * FROM modem_reboots WHERE ts >= ? ORDER BY ts", (time.time() - hours * 3600,)

@@ -133,3 +133,6 @@ tbody tr:last-child td { border-bottom: 0; }
   header, main { padding-left: 16px; padding-right: 16px; }
   .grid2 { grid-template-columns: 1fr; }
 }
+.before { margin-top: 4px; }
+.before summary { cursor: pointer; }
+.before ul { margin: 4px 0 0; padding-left: 18px; color: var(--ink); }
