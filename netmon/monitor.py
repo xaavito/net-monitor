@@ -13,6 +13,7 @@ log = logging.getLogger("netmon")
 GATEWAY = "Gateway"
 MODEM = "Modem"
 LOCAL = (GATEWAY, MODEM)
+REBOOT_CONFIRM_SECONDS = 60
 
 
 class Monitor:
@@ -126,7 +127,7 @@ class Monitor:
         now = time.time()
         if cfg["nightly_at"] and time.strftime("%H:%M") == cfg["nightly_at"] and self.last_nightly != time.strftime("%F"):
             self.last_nightly = time.strftime("%F")
-            self.reboot_modem("nightly")
+            self._reboot_modem_async("nightly")
             return
         gateway = next((s for s in samples if s.target == GATEWAY), None)
         hop = next((s for s in samples if s.target == MODEM), None)
@@ -147,7 +148,11 @@ class Monitor:
             return
         minutes = (now - self.modem_bad_since) / 60
         self.modem_bad_since = None
-        self.reboot_modem(f"modem degraded for {minutes:.0f} min")
+        self._reboot_modem_async(f"modem degraded for {minutes:.0f} min")
+
+    def _reboot_modem_async(self, trigger):
+        # Confirming the reboot takes up to two minutes; the check cycle keeps running meanwhile
+        threading.Thread(target=self.reboot_modem, args=(trigger,), name="modem-reboot", daemon=True).start()
 
     def reboot_modem(self, trigger):
         """Returns (ok, detail); runs one reboot at a time."""
@@ -158,8 +163,15 @@ class Monitor:
             return False, "a reboot is already running"
         try:
             known_hosts = Path(self.config["monitor"]["db_path"]).parent / "modem_known_hosts"
-            detail = modem_cli.reboot(self.modem, cfg["user"], cfg["password"], known_hosts)
-            ok = True
+            ok, detail = False, ""
+            for attempt in (1, 2):
+                modem_cli.reboot(self.modem, cfg["user"], cfg["password"], known_hosts)
+                down_after = self._wait_modem_down(REBOOT_CONFIRM_SECONDS)
+                if down_after is not None:
+                    ok, detail = True, f"modem went down {down_after:.0f}s after the command (attempt {attempt})"
+                    break
+                # The CLI sometimes accepts the command and keeps running
+                detail = f"command accepted but the modem kept answering for {REBOOT_CONFIRM_SECONDS}s, twice"
         except Exception as e:
             ok, detail = False, str(e)[:300]
         finally:
@@ -167,6 +179,15 @@ class Monitor:
         self.db.save_modem_reboot(time.time(), trigger, ok, detail[-300:])
         log.warning("modem reboot (%s): %s", trigger, "sent" if ok else detail)
         return ok, detail
+
+    def _wait_modem_down(self, seconds):
+        """Seconds until the modem stopped answering ping, or None if it kept answering."""
+        started = time.monotonic()
+        while time.monotonic() - started < seconds:
+            if not checks.ping(MODEM, self.modem, 2).ok:
+                return time.monotonic() - started
+            time.sleep(2)
+        return None
 
     def flush(self):
         with self.pending_lock:

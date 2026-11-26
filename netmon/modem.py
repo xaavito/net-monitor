@@ -7,7 +7,7 @@ ASKPASS = Path(__file__).parent / "askpass.sh"
 
 
 def reboot(host, user, password, known_hosts):
-    """Reboots the modem through its reduced SSH CLI (Askey RTF8115VW: `set reboot 1`). Returns the CLI output."""
+    """Asks the modem to reboot through its reduced SSH CLI (Askey RTF8115VW: `set reboot on`). Returns the CLI output."""
     # The CLI only answers on an interactive session, and its dropbear only offers ssh-rsa host keys
     cmd = [
         "ssh", "-tt",
@@ -22,7 +22,8 @@ def reboot(host, user, password, known_hosts):
                             env=env, start_new_session=True)
     try:
         time.sleep(5)
-        proc.stdin.write(b"set reboot 1\r\n")
+        # Only `on` is accepted (1/true/yes/now answer "Invalid input value")
+        proc.stdin.write(b"set reboot on\r\n")
         proc.stdin.flush()
         time.sleep(5)
         proc.stdin.write(b"exit\r\n")

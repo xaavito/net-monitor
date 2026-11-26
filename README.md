@@ -61,10 +61,14 @@ measures latency idle and under load (bufferbloat).
 
 ## Modem reboot
 
-With `[modem_reboot] enabled = true`, the monitor reboots the ISP modem over its SSH CLI (`set reboot 1`
+With `[modem_reboot] enabled = true`, the monitor reboots the ISP modem over its SSH CLI (`set reboot on`
 on the Movistar Askey RTF8115VW) when the modem hop stays slow or unreachable for `degraded_minutes`,
 at most once every `min_hours_between`. The dashboard also gets a "Reboot modem" button. The password
 lives only in `config.toml` on the server.
+
+The modem sometimes accepts the command and keeps running, so a reboot only counts once the modem
+stops answering ping within 60 s; otherwise the command is sent once more, and a second miss is
+recorded as failed. A real reboot takes about 3.5 minutes until internet is back.
 
 ## Roadmap
 

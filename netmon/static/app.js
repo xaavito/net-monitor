@@ -260,11 +260,13 @@ document.querySelectorAll("#ranges button").forEach((btn) => {
 document.getElementById("modem-reboot-btn").addEventListener("click", async (e) => {
   if (!confirm("Reboot the ISP modem? Internet drops for a few minutes.")) return;
   e.target.disabled = true;
+  e.target.textContent = "Rebooting…";
   try {
     const res = await (await fetch("/api/modem/reboot", { method: "POST" })).json();
-    alert(res.ok ? "Reboot sent." : `Reboot failed: ${res.detail}`);
+    alert(res.ok ? `Modem is rebooting: ${res.detail}. Internet is back in about 4 minutes.` : `Reboot failed: ${res.detail}`);
   } finally {
     e.target.disabled = false;
+    e.target.textContent = "Reboot modem";
     loadIncidents();
   }
 });
