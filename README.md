@@ -180,8 +180,10 @@ With a `[slack]` section enabled, the monitor sends a direct message to one pers
 Setup, once per workspace (an admin may need to approve the app):
 
 1. At [api.slack.com/apps](https://api.slack.com/apps): **Create New App → From scratch**, pick the workspace.
-2. **OAuth & Permissions → Bot Token Scopes:** add `chat:write`. Then **Install to Workspace**.
-3. Copy the **Bot User OAuth Token** (`xoxb-...`) into `bot_token`.
+2. **OAuth & Permissions → Bot Token Scopes:** add `chat:write` (not under User Token Scopes). Then
+   **Install to Workspace**. Name and icon of the sender: **Basic Information → Display Information**.
+3. Copy the **Bot User OAuth Token** (`xoxb-...`) into `bot_token`. Not the User OAuth Token
+   (`xoxp-...`) shown on the same page: that one posts as you, and the monitor refuses it.
 4. In the person's Slack profile: **⋮ → Copy member ID**, into `user`. Set `enabled = true`.
 5. Check it: `python3 -m netmon -c config.toml --test-slack` sends a test message and exits. Then
    restart the monitor.

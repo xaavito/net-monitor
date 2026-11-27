@@ -22,6 +22,13 @@ def slack_configured(cfg):
     return bool(cfg["enabled"] and cfg["bot_token"] and cfg["user"])
 
 
+def slack_token_problem(cfg):
+    """Why the token can't be used, or None. Only bot tokens: a user token (xoxp-) posts as that person."""
+    if not cfg["bot_token"].startswith("xoxb-"):
+        return "bot_token must be the Bot User OAuth Token (xoxb-...); a user token would post as a person"
+    return None
+
+
 def post_to_slack(cfg, text, timeout=10):
     """Sends `text` to the configured user. Raises on failure; RuntimeError with the Slack error code if Slack refused it."""
     body = json.dumps({"channel": cfg["user"], "text": text, "unfurl_links": False}).encode()
@@ -54,6 +61,9 @@ class SlackAlerts:
         self.cfg = cfg
         self.db = db
         self.enabled = slack_configured(cfg)
+        if self.enabled and slack_token_problem(cfg):
+            log.error("slack alerts disabled: %s", slack_token_problem(cfg))
+            self.enabled = False
         self.bad_since = None
         self.ok_since = None
         self.worst = None
