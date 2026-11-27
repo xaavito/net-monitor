@@ -42,7 +42,7 @@ Logs: `journalctl -u netmon -f`.
 | `dns_down` | pings work but every DNS server failed |
 | `internet_down` | router answers, no external host does |
 | `lan_down` | router and external hosts unreachable |
-| `no_data` | gap in the data (monitor or the Pi itself was off) |
+| `no_data` | gap in the data (the monitor or its host was off) |
 
 Pings taken while a speedtest runs are flagged and never count as `degraded`.
 
@@ -76,3 +76,7 @@ recorded as failed. A real reboot takes about 3.5 minutes until internet is back
 2. ~~Deploy as a systemd service (first on a Pi 3, now on the home server)~~
 3. Alerts on incidents (Telegram / ntfy) once there is a week of data to tune thresholds
 4. Public IP tracking, daily/weekly report, CSV export
+
+## License
+
+MIT. The vendored [uPlot](https://github.com/leeoniya/uPlot) is MIT as well.
