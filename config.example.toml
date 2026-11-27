@@ -1,8 +1,9 @@
 [monitor]
 interval_seconds = 30
 retention_days = 60
-# Results are buffered in memory and written in batches to spare the SD card
-flush_seconds = 300
+# Results are buffered in memory and written in batches; the charts show what is written. 300 spares
+# an SD card (Raspberry Pi); on an SSD or HDD a short interval is fine.
+flush_seconds = 60
 db_path = "data/netmon.db"
 
 [web]

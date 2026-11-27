@@ -62,7 +62,8 @@ class Monitor:
     def _loop(self):
         interval = self.config["monitor"]["interval_seconds"]
         last_prune = 0
-        last_flush = time.monotonic()
+        # 0 writes the first cycle right away, so a fresh install shows data from the start
+        last_flush = 0
         while not self.stop.is_set():
             started = time.monotonic()
             try:
