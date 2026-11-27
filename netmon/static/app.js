@@ -150,7 +150,10 @@ function renderOverview(state, s) {
   const list = document.getElementById("layers");
   list.classList.toggle("stale", state === "stale");
   const lights = layers.map(([name, items]) => [name, evaluateLayer(name, items, s.thresholds)]);
-  if (s?.isp) lights.push([s.isp.name, evaluateIsp(s.isp)]);
+  if (s?.isp) {
+    const isp = evaluateIsp(s.isp);
+    lights.push(["ISP", { ...isp, detail: `${s.isp.name} · ${isp.detail}` }]);
+  }
   list.innerHTML = lights.map(([name, { level, detail }]) =>
     `<li class="layer l-${level}"><span class="dot"></span><span class="name">${escape(name)}</span><span class="muted">${escape(detail)}</span></li>`,
   ).join("");

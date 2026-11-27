@@ -101,7 +101,8 @@ class Monitor:
         if asn != self.isp_asn:
             log.info("ISP: %s (AS%d)", name, asn)
             self.isp_checked = None
-        self.isp_asn, self.isp_name = asn, self.config["isp"]["name"] or name
+        # The configured name only fits a fixed ASN: here the network may have changed under it
+        self.isp_asn, self.isp_name = asn, name
         self.isp_resolved = time.time()
 
     def run_isp_check(self):

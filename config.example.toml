@@ -79,7 +79,8 @@ notify_recovery = true
 # Outages of the whole ISP, as detected by IODA (Georgia Tech).
 # asn = "auto" detects the ISP of the current connection (RIPEstat) and re-checks it every 6 h, so a
 # machine that moves between networks follows along. Or set a fixed number (e.g. 22927 for Movistar
-# Argentina), or 0 to disable it. name = "" uses the ISP's registered name.
+# Argentina), or 0 to disable it. With "auto" the name is always the detected one; with a fixed asn,
+# name = "" uses "AS<number>".
 name = ""
 asn = "auto"
 interval_minutes = 10
