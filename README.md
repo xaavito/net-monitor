@@ -192,7 +192,8 @@ Setup, once per workspace (an admin may need to approve the app):
 
 1. At [api.slack.com/apps](https://api.slack.com/apps): **Create New App → From scratch**, pick the workspace.
 2. **OAuth & Permissions → Bot Token Scopes:** add `chat:write` (not under User Token Scopes). Then
-   **Install to Workspace**. Name and icon of the sender: **Basic Information → Display Information**.
+   **Install to Workspace**. Name and icon of the sender: **Basic Information → Display Information**;
+   `docs/slack-icon.png` (1024×1024, source in `docs/slack-icon.svg`) is ready to upload.
 3. Copy the **Bot User OAuth Token** (`xoxb-...`) into `bot_token`. Not the User OAuth Token
    (`xoxp-...`) shown on the same page: that one posts as you, and the monitor refuses it.
 4. In the person's Slack profile: **⋮ → Copy member ID**, into `user`. Set `enabled = true`.
