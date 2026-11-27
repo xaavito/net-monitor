@@ -51,11 +51,12 @@ most networks. The ones worth a look:
 | Option | What to set |
 |---|---|
 | `[ping] gateway` | `"auto"` detects the default gateway; set an IP to override it |
-| `[ping] modem` | `"auto"` takes the 2nd hop when it is a private address (double NAT: a mesh or router behind the ISP modem). Without double NAT that hop is often an ISP router that ignores ping and shows as down; set `""` then |
-| `[isp]` | your ISP's ASN for the outage light (`asn = 0` disables it) |
+| `[ping] modem` | `"auto"` monitors the 2nd hop when it is a private address that answers ping (double NAT: a mesh or router behind the ISP modem). Set `""` if you have no double NAT and the monitor still picks an ISP router |
+| `[dns] servers` | the `"gateway"` entry queries your router's resolver; it only counts once the router has answered, so routers without DNS are fine |
+| `[isp]` | off by default; set your ISP's `asn` and `name` to get the ISP outage light (how to find it is in the example) |
 | `[speedtest] interval_minutes` | how often to measure; each run moves some data |
 | `[modem_reboot]` | off by default, see below |
-| `[pihole] db_path` | path to Pi-hole's `pihole-FTL.db`; `""` disables it |
+| `[pihole]` | path to Pi-hole's `pihole-FTL.db` (`""` disables it), plus optional device names and domain signatures |
 
 Keep the dashboard on the LAN: it has no authentication. Never port-forward it on the router.
 

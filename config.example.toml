@@ -14,8 +14,9 @@ port = 8080
 count = 5
 # "auto" detects the default gateway; set an IP to override, or "" to skip it.
 gateway = "auto"
-# The ISP modem when the gateway sits behind it (double NAT). "auto" uses the 2nd hop if it is a
-# private address; set an IP to override, or "" to skip it.
+# The ISP modem when the gateway sits behind it (double NAT: a mesh or router behind the ISP's box).
+# "auto" uses the 2nd hop if it is a private address that answers ping; set an IP to override, or ""
+# to skip it.
 modem = "auto"
 targets = [
   { name = "Cloudflare", host = "1.1.1.1" },
@@ -26,7 +27,8 @@ targets = [
 [dns]
 timeout_seconds = 2
 domains = ["google.com", "wikipedia.org", "github.com", "cloudflare.com"]
-# host = "gateway" queries the router's own resolver.
+# host = "gateway" queries the router's own resolver. It is ignored until the router answers once, so
+# a router without a DNS server doesn't mark every cycle as degraded.
 servers = [
   { name = "Router", host = "gateway" },
   { name = "Cloudflare", host = "1.1.1.1" },
@@ -60,9 +62,10 @@ nightly_at = ""
 
 [isp]
 # Outages of the whole ISP, as detected by IODA (Georgia Tech). asn = 0 disables it.
-# Find yours with: whois $(curl -s https://api.ipify.org) | grep aut-num
-name = "Movistar"
-asn = 22927
+# Find your ASN with: whois $(curl -s https://api.ipify.org) | grep -i -E 'aut-num|origin'
+# e.g. name = "Movistar", asn = 22927 (Telefonica de Argentina)
+name = "ISP"
+asn = 0
 interval_minutes = 10
 # Longer "outages" are IODA re-baselining after a lasting drop, not real ones
 max_outage_hours = 12
@@ -76,12 +79,12 @@ window_minutes = 15
 [pihole.names]
 # Device names by IP (reserve it in the router) or MAC. A mesh may rewrite MACs behind its nodes, so
 # IPs are the reliable key there.
-# "192.168.68.65" = "Living room TV"
+# "192.168.1.50" = "Living room TV"
 
 [pihole.signatures]
 # Names a client that queried a matching domain in the last 24 h, whatever IP it has now
-"Streaming stick" = 'nflxvideo\.net$|googlevideo\.com$'
-"Smart bulb" = 'lifeaiot\.com$|tuya(us|eu)\.com$'
+# "Streaming stick" = 'nflxvideo\.net$|googlevideo\.com$'
+# "Smart bulb" = 'tuya(us|eu)\.com$'
 
 [thresholds]
 degraded_loss_pct = 5

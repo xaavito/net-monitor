@@ -37,6 +37,9 @@ class Monitor:
         self.modem = None if modem == "auto" else modem
         self.modem_bad_since = None
         self.modem_rebooting = threading.Lock()
+        # The router's resolver counts once it has answered: many routers don't run one
+        self.gateway_dns_seen = False
+        self.gateway_dns_names = {s["name"] for s in config["dns"]["servers"] if s["host"] == "gateway"}
         self.last_nightly = None
 
     def start(self):
@@ -87,6 +90,16 @@ class Monitor:
             log.warning("IODA check failed: %s", e)
             self.isp_error = str(e)[:200]
 
+    def _drop_silent_gateway_dns(self, samples):
+        if self.gateway_dns_seen or not self.gateway_dns_names:
+            return samples
+        is_gateway_dns = lambda s: s.kind == "dns" and s.target in self.gateway_dns_names
+        if any(s.ok for s in samples if is_gateway_dns(s)):
+            self.gateway_dns_seen = True
+            log.info("router answers DNS; monitoring it")
+            return samples
+        return [s for s in samples if not is_gateway_dns(s)]
+
     def run_cycle(self):
         cfg = self.config
         ts = time.time()
@@ -94,7 +107,11 @@ class Monitor:
         domain = next(self.domains)
         if self.modem is None:
             self.modem = checks.private_hop(2)
-            if self.modem is not None:
+            if self.modem and not checks.ping(MODEM, self.modem, 2).ok:
+                # Without double NAT the 2nd hop is usually an ISP router that drops pings
+                log.info("2nd hop %s is private but ignores ping; not monitoring a modem", self.modem)
+                self.modem = ""
+            elif self.modem is not None:
                 log.info("modem: %s", self.modem or "none")
         jobs = []
         with ThreadPoolExecutor(max_workers=16) as pool:
@@ -111,6 +128,7 @@ class Monitor:
             for t in cfg["http"]["targets"]:
                 jobs.append(pool.submit(checks.http, t["name"], t["url"], cfg["http"]["timeout_seconds"]))
             samples = [j.result() for j in jobs]
+        samples = self._drop_silent_gateway_dns(samples)
         state, reason = classify(samples, cfg["thresholds"], during_speedtest)
         cycle = (ts, state, reason, during_speedtest, samples)
         with self.pending_lock:
