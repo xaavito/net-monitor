@@ -76,11 +76,12 @@ recovery_minutes = 2
 notify_recovery = true
 
 [isp]
-# Outages of the whole ISP, as detected by IODA (Georgia Tech). asn = 0 disables it.
-# Find your ASN with: whois $(curl -s https://api.ipify.org) | grep -i -E 'aut-num|origin'
-# e.g. name = "Movistar", asn = 22927 (Telefonica de Argentina)
-name = "ISP"
-asn = 0
+# Outages of the whole ISP, as detected by IODA (Georgia Tech).
+# asn = "auto" detects the ISP of the current connection (RIPEstat) and re-checks it every 6 h, so a
+# machine that moves between networks follows along. Or set a fixed number (e.g. 22927 for Movistar
+# Argentina), or 0 to disable it. name = "" uses the ISP's registered name.
+name = ""
+asn = "auto"
 interval_minutes = 10
 # Longer "outages" are IODA re-baselining after a lasting drop, not real ones
 max_outage_hours = 12

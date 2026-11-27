@@ -70,6 +70,8 @@ class Database:
             for column in ("idle_ms", "down_loaded_ms", "up_loaded_ms"):
                 if column not in columns:
                     conn.execute(f"ALTER TABLE speedtests ADD COLUMN {column} REAL")
+            if "asn" not in {r["name"] for r in conn.execute("PRAGMA table_info(isp_alerts)")}:
+                conn.execute("ALTER TABLE isp_alerts ADD COLUMN asn INTEGER")
             if "dry_run" in {r["name"] for r in conn.execute("PRAGMA table_info(modem_reboots)")}:
                 conn.execute("DELETE FROM modem_reboots WHERE dry_run = 1")
                 conn.execute("ALTER TABLE modem_reboots DROP COLUMN dry_run")
@@ -106,9 +108,12 @@ class Database:
                 (ts, int(ok), detail, down_mbps, up_mbps, idle_ms, down_loaded_ms, up_loaded_ms),
             )
 
-    def save_isp_alerts(self, alerts):
+    def save_isp_alerts(self, asn, alerts):
         with self.connect() as conn:
-            conn.executemany("INSERT OR IGNORE INTO isp_alerts VALUES (?, ?, ?, ?, ?)", alerts)
+            conn.executemany(
+                "INSERT OR IGNORE INTO isp_alerts (ts, datasource, level, value, history_value, asn) VALUES (?, ?, ?, ?, ?, ?)",
+                [(*a, asn) for a in alerts],
+            )
 
     def save_modem_reboot(self, ts, trigger, ok, detail):
         with self.connect() as conn:

@@ -53,7 +53,7 @@ most networks. The ones worth a look:
 | `[ping] gateway` | `"auto"` detects the default gateway; set an IP to override it |
 | `[ping] modem` | `"auto"` monitors the 2nd hop when it is a private address that answers ping (double NAT: a mesh or router behind the ISP modem). Set `""` if you have no double NAT and the monitor still picks an ISP router |
 | `[dns] servers` | the `"gateway"` entry queries your router's resolver; it only counts once the router has answered, so routers without DNS are fine |
-| `[isp]` | off by default; set your ISP's `asn` and `name` to get the ISP outage light (how to find it is in the example) |
+| `[isp]` | `asn = "auto"` detects the ISP of the current connection; a number fixes it, `0` turns the ISP light off |
 | `[speedtest] interval_minutes` | how often to measure; each run moves some data |
 | `[modem_reboot]` | off by default, see below |
 | `[slack]` | off by default; direct message to one person when the connection stays bad, see below |
@@ -146,10 +146,15 @@ Pings taken while a speedtest runs are flagged and never count as `degraded`.
 ## ISP outages
 
 Every 10 minutes the monitor asks [IODA](https://ioda.inetintel.cc.gatech.edu/) (Georgia Tech) for outage
-alerts on the ISP's network (`[isp] asn` in the config; free API, no key). The dashboard shows a light for
+alerts on the ISP's network (free API, no key). The dashboard shows a light for
 the ISP, and incidents that overlap an ISP outage are marked, which tells a local problem (modem, line)
 apart from one affecting the whole ISP. IODA publishes with 10-30 minutes of delay, so the light and the
 marks catch up after the fact.
+
+Which ISP: with `asn = "auto"` (the example's default) the monitor asks [RIPEstat](https://stat.ripe.net/)
+for the public IP of the connection and the network (ASN) it belongs to, and takes the ISP's registered
+name. It re-checks every 6 hours, so a laptop that moves from home to the office follows along; alerts
+are stored per ASN, so two ISPs never mix. A number in `asn` fixes the ISP; `0` turns the light off.
 
 ## Incidents
 
@@ -159,6 +164,12 @@ plus gaps in the data (`no_data`) and modem reboots. The list in the dashboard:
 - **Range:** by default it follows the chart buttons (1h to 30d). The selector next to the title switches
   it to the **last N days** or to **between two dates** (both days included, in the browser's time zone).
   The choice is remembered in the browser. Data older than `retention_days` (60 by default) is gone.
+- **What happened:** under the reason, each incident has a one-line summary of what it hit
+  ("Lost 63 of 300 packets to the internet (21%)", "DNS: 16 of 16 queries failed", "Nothing lost;
+  internet pings up to 260 ms"). Clicking it lists every check during the incident: per router, modem
+  and internet target the packets lost out of those sent, per DNS server and web check the failed
+  attempts, and the average and worst latency of each. While an incident is ongoing the last few minutes
+  may be missing, since checks are written to disk every `flush_seconds`.
 - **Delete:** the ✕ on a row removes that incident from the list, after a confirmation. It is hidden,
   not erased: the charts and the "OK cycles" figure keep the underlying data. A hidden incident that is
   still ongoing stays hidden while it lasts.
@@ -194,6 +205,12 @@ Errors like `invalid_auth` or `missing_scope` mean the token or its scope is wro
 
 Downloads from / uploads to `speed.cloudflare.com` with parallel streams for a fixed duration, and
 measures latency idle and under load (bufferbloat).
+
+Besides the two charts, the **Speedtest history** card lists every test (download, upload, idle latency
+and latency while downloading and uploading; failed tests with their error) and sums up the range:
+number of tests and failures, and the average, minimum and maximum of download, upload and idle
+latency. It has the same range selector as the incidents: the charts' range, the last N days, or
+between two dates.
 
 ## Modem reboot
 

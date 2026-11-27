@@ -23,8 +23,9 @@ def serve(config, db, monitor, clients):
             routes = {
                 "/api/status": lambda: status(db, monitor),
                 "/api/series": lambda: series(db, params.get("kind", "ping"), hours(params), interval),
-                "/api/speedtests": lambda: speedtests(db, hours(params)),
-                "/api/incidents": lambda: incidents(db, *window(params), interval, config["isp"], clients),
+                "/api/speedtests": lambda: speedtests(db, *window(params)),
+                "/api/incidents": lambda: incidents(db, *window(params), interval, isp_info(monitor), clients,
+                                                    config["ping"]["count"]),
             }
             if url.path in routes:
                 return self._json(routes[url.path]())
@@ -119,11 +120,20 @@ def status(db, monitor):
     }
 
 
+def isp_info(monitor):
+    if not monitor.isp_asn:
+        return None
+    return {"asn": monitor.isp_asn, "name": monitor.isp_name, **{
+        k: monitor.config["isp"][k] for k in ("interval_minutes", "max_outage_hours")}}
+
+
 def isp_outages(db, since, cfg):
     """Folds IODA alerts into outages per datasource; `end` is None while one is ongoing."""
     with db.connect() as conn:
+        # Rows from before alerts carried an ASN belong to the configured one
         rows = conn.execute(
-            "SELECT ts, datasource, level FROM isp_alerts WHERE ts >= ? ORDER BY ts", (since - 7 * 86400,)
+            "SELECT ts, datasource, level FROM isp_alerts WHERE ts >= ? AND (asn = ? OR asn IS NULL) ORDER BY ts",
+            (since - 7 * 86400, cfg["asn"]),
         ).fetchall()
     now = time.time()
     max_seconds = cfg["max_outage_hours"] * 3600
@@ -144,8 +154,8 @@ def isp_outages(db, since, cfg):
 
 
 def isp_status(db, monitor):
-    cfg = monitor.config["isp"]
-    if not cfg["asn"]:
+    cfg = isp_info(monitor)
+    if not cfg:
         return None
     stale = monitor.isp_checked is None or time.time() - monitor.isp_checked > cfg["interval_minutes"] * 60 * 3
     ongoing = [o for o in isp_outages(db, time.time(), cfg) if o["end"] is None]
@@ -183,18 +193,46 @@ def series(db, kind, hours, interval):
     return {"x": xs, "targets": targets, **out}
 
 
-def speedtests(db, hours):
+def speedtests(db, since, until):
     with db.connect() as conn:
-        rows = conn.execute(
-            "SELECT * FROM speedtests WHERE ts >= ? ORDER BY ts", (time.time() - hours * 3600,)
-        ).fetchall()
+        rows = conn.execute("SELECT * FROM speedtests WHERE ts >= ? AND ts <= ? ORDER BY ts", (since, until)).fetchall()
     return [dict(r) for r in rows]
 
 
 ONSET_QUIET_SECONDS = 600
+MAX_DETAILED_INCIDENTS = 200
+LAYERS = {"Gateway": "Router", "Modem": "Modem"}
 
 
-def incidents(db, since, until, interval, isp_cfg, clients=None):
+def impact(db, start, end, ping_count):
+    """What an incident hit: per check, how many attempts failed, packets lost and the worst latency."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            """SELECT kind, target, COUNT(*) AS n, SUM(ok = 0) AS failed, SUM(COALESCE(loss_pct, 0)) AS loss_sum,
+                      AVG(latency_ms) AS avg_ms, MAX(latency_ms) AS max_ms
+               FROM samples WHERE kind IN ('ping', 'dns', 'http') AND ts >= ? AND ts < ?
+               GROUP BY kind, target""",
+            (start, end),
+        ).fetchall()
+    checks, internet = [], {"sent": 0, "lost": 0}
+    for r in rows:
+        entry = {"kind": r["kind"], "target": r["target"], "attempts": r["n"], "failed": r["failed"],
+                 "avg_ms": r["avg_ms"], "max_ms": r["max_ms"]}
+        if r["kind"] == "ping":
+            entry["sent"] = r["n"] * ping_count
+            entry["lost"] = round(r["loss_sum"] / 100 * ping_count)
+            entry["layer"] = LAYERS.get(r["target"], "Internet")
+            if entry["layer"] == "Internet":
+                internet["sent"] += entry["sent"]
+                internet["lost"] += entry["lost"]
+        else:
+            entry["layer"] = "DNS" if r["kind"] == "dns" else "Web"
+        checks.append(entry)
+    return {"cycles": max((r["n"] for r in rows), default=0), "internet": internet, "checks": checks}
+
+
+
+def incidents(db, since, until, interval, isp, clients=None, ping_count=5):
     """Collapses consecutive non-ok cycles into incidents; gaps in the data become 'no_data'."""
     with db.connect() as conn:
         rows = conn.execute(
@@ -242,7 +280,10 @@ def incidents(db, since, until, interval, isp_cfg, clients=None):
     result = [i for i in result if not any(
         h["state"] == i["state"] and h["start"] <= i["end"] and h["end"] >= i["start"] for h in hidden)]
     result.sort(key=lambda i: i["start"])
-    outages = isp_outages(db, since, isp_cfg) if isp_cfg["asn"] else []
+    for i in result[-MAX_DETAILED_INCIDENTS:]:
+        if i["state"] not in ("no_data", "modem_reboot"):
+            i["impact"] = impact(db, i["start"], i["end"], ping_count)
+    outages = isp_outages(db, since, isp) if isp else []
     now = time.time()
     for i in result:
         i["reasons"] = i["reasons"][:5]

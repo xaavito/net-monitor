@@ -126,6 +126,21 @@ def http(name, url, timeout):
     return Sample("http", name, status < 400, (time.perf_counter() - start) * 1000, detail=str(status))
 
 
+def _ripestat(path, timeout):
+    request = urllib.request.Request(f"https://stat.ripe.net/data/{path}", headers={"User-Agent": USER_AGENT})
+    with _open(request, timeout) as response:
+        return json.load(response)["data"]
+
+
+def lookup_isp(timeout=15):
+    """(asn, name) of the network this host reaches the internet through, from RIPEstat (free, no key)."""
+    ip = _ripestat("whats-my-ip/data.json", timeout)["ip"]
+    asn = int(_ripestat(f"network-info/data.json?resource={ip}", timeout)["asns"][0])
+    holder = _ripestat(f"as-overview/data.json?resource=AS{asn}", timeout).get("holder") or f"AS{asn}"
+    # "AS27747 - Telecentro S.A." -> "Telecentro S.A."
+    return asn, re.sub(r"^AS\d+\s*-\s*", "", holder)
+
+
 def ioda_alerts(asn, since, until, timeout=20):
     """IODA outage alerts for an ISP: a non-normal level opens an outage, the next normal one closes it."""
     query = urlencode({"entityType": "asn", "entityCode": asn, "from": int(since), "until": int(until)})

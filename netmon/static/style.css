@@ -135,12 +135,23 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 .card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .card-head h2 { margin: 0; }
-.inc-filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); }
-.inc-filter select, .inc-filter input {
+.range-filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); }
+.range-filter select, .range-filter input {
   font: inherit; font-size: 13px; color: var(--ink); background: var(--surface);
   border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px;
 }
-.inc-filter input[type="number"] { width: 64px; }
+.range-filter input[type="number"] { width: 64px; }
+.impact { margin-top: 4px; }
+.impact summary { cursor: pointer; color: var(--ink-2); }
+.impact ul { margin: 4px 0; padding-left: 18px; }
+.impact li.hit { color: var(--ink); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 8px 0 12px; }
+.stats .label { color: var(--ink-2); font-size: 12px; }
+.stats .value { font-size: 20px; font-weight: 600; }
+.stats .value .muted { font-size: 13px; font-weight: 400; }
+.stats .sub { color: var(--muted); font-size: 12px; }
+.scroll { max-height: 420px; overflow-y: auto; }
+.scroll thead th { position: sticky; top: 0; background: var(--surface); }
 .inc-count { font-size: 12px; margin-bottom: 4px; }
 button.remove { padding: 0 6px; color: var(--muted); border-radius: 6px; line-height: 20px; }
 button.remove:hover:not(:disabled) { color: var(--critical); }

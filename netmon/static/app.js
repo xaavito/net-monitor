@@ -212,19 +212,39 @@ let incidentRows = [];
 
 // Local midnight of a yyyy-mm-dd input, in epoch seconds
 const dayStart = (value) => new Date(`${value}T00:00:00`).getTime() / 1000;
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-function incidentsQuery() {
-  const mode = document.getElementById("inc-mode").value;
-  if (mode === "days") {
-    const days = Math.max(1, Number(document.getElementById("inc-days").value) || 1);
-    return `hours=${days * 24}`;
-  }
-  if (mode === "dates") {
-    const from = document.getElementById("inc-from").value;
-    const to = document.getElementById("inc-to").value;
-    if (from && to) return `from=${dayStart(from)}&to=${dayStart(to) + 86400}`;
-  }
-  return `hours=${hours}`;
+// A range picker: the charts' range, the last N days, or between two dates. Returns a query-string builder.
+function rangeFilter(id, label, onChange) {
+  const el = document.getElementById(id);
+  el.innerHTML = `
+    <select aria-label="${label} range">
+      <option value="charts">Same range as charts</option>
+      <option value="days">Last days</option>
+      <option value="dates">Between dates</option>
+    </select>
+    <input type="number" min="1" max="365" aria-label="Days" hidden>
+    <span hidden><input type="date" aria-label="From"> – <input type="date" aria-label="To"></span>`;
+  const mode = el.querySelector("select");
+  const days = el.querySelector("input[type=number]");
+  const dates = el.querySelector("span");
+  const [from, to] = dates.querySelectorAll("input");
+  const today = new Date();
+  to.value = to.max = from.max = isoDay(today);
+  from.value = isoDay(new Date(today.getTime() - 7 * 86400000));
+  mode.value = localStorageGet(`${id}-mode`) || "charts";
+  days.value = localStorageGet(`${id}-days`) || 7;
+  const sync = () => { days.hidden = mode.value !== "days"; dates.hidden = mode.value !== "dates"; };
+  sync();
+  mode.addEventListener("change", () => { localStorageSet(`${id}-mode`, mode.value); sync(); onChange(); });
+  days.addEventListener("change", () => { localStorageSet(`${id}-days`, days.value); onChange(); });
+  from.addEventListener("change", onChange);
+  to.addEventListener("change", onChange);
+  return () => {
+    if (mode.value === "days") return `hours=${Math.max(1, Number(days.value) || 1) * 24}`;
+    if (mode.value === "dates" && from.value && to.value) return `from=${dayStart(from.value)}&to=${dayStart(to.value) + 86400}`;
+    return `hours=${hours}`;
+  };
 }
 
 async function loadIncidents() {
@@ -238,7 +258,7 @@ async function loadIncidents() {
         <td>${time(i.start)}</td>
         <td>${duration(i.duration)}</td>
         <td><span class="state s-${i.state}">${STATE_LABELS[i.state] ?? i.state}</span></td>
-        <td class="muted">${i.isp_outage ? `<span class="badge">${escape(ispName)} outage too</span> ` : ""}${i.reasons.map(escape).join("<br>")}${before(i.before)}</td>
+        <td class="muted">${i.isp_outage ? `<span class="badge">${escape(ispName)} outage too</span> ` : ""}${i.reasons.map(escape).join("<br>")}${impact(i.impact)}${before(i.before)}</td>
         <td><button class="remove" data-row="${n}" title="Delete this incident" aria-label="Delete this incident">✕</button></td>
       </tr>`).join("")
     : '<tr><td colspan="5" class="muted">No incidents in this range</td></tr>';
@@ -258,28 +278,46 @@ document.getElementById("incidents").addEventListener("click", async (e) => {
   loadIncidents();
 });
 
-function setupIncidentFilter() {
-  const mode = document.getElementById("inc-mode");
-  const days = document.getElementById("inc-days");
-  const from = document.getElementById("inc-from");
-  const to = document.getElementById("inc-to");
-  const today = new Date();
-  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  to.value = to.max = from.max = iso(today);
-  from.value = iso(new Date(today.getTime() - 7 * 86400000));
-  mode.value = localStorageGet("incMode") || "charts";
-  days.value = localStorageGet("incDays") || 7;
-  const sync = () => {
-    days.hidden = mode.value !== "days";
-    document.getElementById("inc-dates").hidden = mode.value !== "dates";
+const incidentsQuery = rangeFilter("inc-filter", "Incidents", () => loadIncidents());
+const speedtestsQuery = rangeFilter("sp-filter", "Speedtests", () => loadSpeedtests());
+
+const pct = (part, total) => (total ? `${fmt(part / total * 100, part / total < 0.1 ? 1 : 0)}%` : "–");
+
+// What an incident hit: a one-line answer, and per check what failed
+function impact(info) {
+  if (!info?.checks?.length) return "";
+  const net = info.internet;
+  const sum = (list, key) => list.reduce((a, c) => a + (c[key] ?? 0), 0);
+  const failedIn = (layer, noun) => {
+    const list = info.checks.filter((c) => c.layer === layer && c.kind !== "ping");
+    const failed = sum(list, "failed");
+    return failed ? `${layer}: ${failed} of ${sum(list, "attempts")} ${noun} failed` : null;
   };
-  sync();
-  mode.addEventListener("change", () => { localStorageSet("incMode", mode.value); sync(); loadIncidents(); });
-  days.addEventListener("change", () => { localStorageSet("incDays", days.value); loadIncidents(); });
-  from.addEventListener("change", loadIncidents);
-  to.addEventListener("change", loadIncidents);
+  const lostIn = (layer) => {
+    const list = info.checks.filter((c) => c.layer === layer);
+    const lost = sum(list, "lost");
+    return lost ? `${layer}: lost ${lost} of ${sum(list, "sent")} packets` : null;
+  };
+  const pings = info.checks.filter((c) => c.layer === "Internet" && c.max_ms != null);
+  const slowest = pings.length ? Math.max(...pings.map((c) => c.max_ms)) : null;
+  const parts = [
+    net.lost ? `Lost ${net.lost} of ${net.sent} packets to the internet (${pct(net.lost, net.sent)})` : null,
+    lostIn("Router"), lostIn("Modem"), failedIn("DNS", "queries"), failedIn("Web", "requests"),
+  ].filter(Boolean);
+  const headline = parts.length ? parts.join(" · ")
+    : `Nothing lost; internet pings up to ${fmt(slowest)} ms`;
+  const order = { Router: 0, Modem: 1, Internet: 2, DNS: 3, Web: 4 };
+  const rows = [...info.checks].sort((a, b) => order[a.layer] - order[b.layer] || a.target.localeCompare(b.target)).map((c) => {
+    const what = c.kind === "ping"
+      ? (c.lost ? `lost ${c.lost} of ${c.sent} packets (${pct(c.lost, c.sent)})` : `no loss (${c.sent} packets)`)
+      : (c.failed ? `${c.failed} of ${c.attempts} ${c.kind === "dns" ? "queries" : "requests"} failed` : `${c.attempts} ok`);
+    const ms = c.max_ms == null ? "" : ` · avg ${fmt(c.avg_ms)} ms, max ${fmt(c.max_ms)} ms`;
+    const name = c.kind === "ping" ? c.target : `${c.kind.toUpperCase()} ${c.target}`;
+    return `<li class="${c.failed || c.lost ? "hit" : ""}"><b>${c.layer}</b> ${escape(name)}: ${what}${ms}</li>`;
+  });
+  return `<details class="impact"><summary>${headline}</summary><ul>${rows.join("")}</ul>
+    <div class="muted">${info.cycles} check cycles</div></details>`;
 }
-setupIncidentFilter();
 
 function before(clients) {
   if (!clients?.length) return "";
@@ -291,13 +329,42 @@ function before(clients) {
   return `<details class="before"><summary>Clients before</summary><ul>${rows.join("")}</ul></details>`;
 }
 
+const stat = (values, digits = 0) => {
+  if (!values.length) return "–";
+  const avg = values.reduce((a, b) => a + b, 0) / values.length;
+  return `${fmt(avg, digits)} <span class="muted">(${fmt(Math.min(...values), digits)}–${fmt(Math.max(...values), digits)})</span>`;
+};
+
+async function loadSpeedtests() {
+  const list = (await api(`/api/speedtests?${speedtestsQuery()}`)).reverse();
+  const ok = list.filter((t) => t.ok);
+  const values = (key) => ok.map((t) => t[key]).filter((v) => v != null);
+  document.getElementById("sp-stats").innerHTML = list.length ? `
+    <div><div class="label">Tests</div><div class="value">${list.length}</div><div class="sub">${list.length - ok.length} failed</div></div>
+    <div><div class="label">Download, Mbps</div><div class="value">${stat(values("down_mbps"))}</div><div class="sub">average (min–max)</div></div>
+    <div><div class="label">Upload, Mbps</div><div class="value">${stat(values("up_mbps"))}</div><div class="sub">average (min–max)</div></div>
+    <div><div class="label">Idle latency, ms</div><div class="value">${stat(values("idle_ms"))}</div><div class="sub">average (min–max)</div></div>` : "";
+  document.getElementById("speedtests").innerHTML = list.length
+    ? list.map((t) => `
+      <tr>
+        <td>${time(t.ts)}</td>
+        <td class="num">${fmt(t.down_mbps, 1)}</td>
+        <td class="num">${fmt(t.up_mbps, 1)}</td>
+        <td class="num">${fmt(t.idle_ms)}</td>
+        <td class="num">${fmt(t.down_loaded_ms)}</td>
+        <td class="num">${fmt(t.up_loaded_ms)}</td>
+        <td class="${t.ok ? "" : "fail"}">${t.ok ? "" : `✕ ${escape(t.detail ?? "failed")}`}</td>
+      </tr>`).join("")
+    : '<tr><td colspan="7" class="muted">No speedtests in this range</td></tr>';
+}
+
 function escape(text) {
   return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
 async function refresh() {
   try {
-    await Promise.all([loadStatus(), loadCharts(), loadIncidents()]);
+    await Promise.all([loadStatus(), loadCharts(), loadIncidents(), loadSpeedtests()]);
   } catch (e) {
     const stateEl = document.getElementById("state");
     stateEl.className = "state s-stale";

@@ -15,6 +15,8 @@ GATEWAY = "Gateway"
 MODEM = "Modem"
 LOCAL = (GATEWAY, MODEM)
 REBOOT_CONFIRM_SECONDS = 60
+# A laptop can move between networks; re-check which ISP it is on this often
+ISP_RESOLVE_SECONDS = 6 * 3600
 
 
 class Monitor:
@@ -30,6 +32,12 @@ class Monitor:
         self.latest = None
         self.isp_checked = None
         self.isp_error = None
+        # asn = "auto" follows the network this host is on; resolved by the ISP loop
+        isp = config["isp"]
+        self.isp_auto = isp["asn"] == "auto"
+        self.isp_asn = None if self.isp_auto else (int(isp["asn"]) or None)
+        self.isp_name = isp["name"] or (f"AS{self.isp_asn}" if self.isp_asn else "ISP")
+        self.isp_resolved = 0
         gateway = config["ping"]["gateway"]
         self.gateway = checks.default_gateway() if gateway == "auto" else gateway or None
         log.info("gateway: %s", self.gateway or "none")
@@ -48,7 +56,7 @@ class Monitor:
         threading.Thread(target=self._loop, name="checks", daemon=True).start()
         if self.config["speedtest"]["enabled"]:
             threading.Thread(target=self._speedtest_loop, name="speedtest", daemon=True).start()
-        if self.config["isp"]["asn"]:
+        if self.isp_auto or self.isp_asn:
             threading.Thread(target=self._isp_loop, name="isp", daemon=True).start()
 
     def _loop(self):
@@ -82,11 +90,28 @@ class Monitor:
             self.run_isp_check()
             self.stop.wait(self.config["isp"]["interval_minutes"] * 60)
 
+    def resolve_isp(self):
+        if not self.isp_auto or time.time() - self.isp_resolved < ISP_RESOLVE_SECONDS and self.isp_asn:
+            return
+        try:
+            asn, name = checks.lookup_isp()
+        except Exception as e:
+            log.warning("ISP lookup failed: %s", e)
+            return
+        if asn != self.isp_asn:
+            log.info("ISP: %s (AS%d)", name, asn)
+            self.isp_checked = None
+        self.isp_asn, self.isp_name = asn, self.config["isp"]["name"] or name
+        self.isp_resolved = time.time()
+
     def run_isp_check(self):
         now = time.time()
+        self.resolve_isp()
+        if not self.isp_asn:
+            return
         try:
             # Alerts are deduplicated on insert, and IODA publishes them late, so re-read a whole week
-            self.db.save_isp_alerts(checks.ioda_alerts(self.config["isp"]["asn"], now - 7 * 86400, now))
+            self.db.save_isp_alerts(self.isp_asn, checks.ioda_alerts(self.isp_asn, now - 7 * 86400, now))
             self.isp_checked, self.isp_error = now, None
         except Exception as e:
             log.warning("IODA check failed: %s", e)
