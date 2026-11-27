@@ -119,6 +119,10 @@ class Database:
         with self.connect() as conn:
             conn.execute("INSERT INTO modem_reboots (ts, trigger, ok, detail) VALUES (?, ?, ?, ?)", (ts, trigger, int(ok), detail))
 
+    def last_speedtest(self):
+        with self.connect() as conn:
+            return conn.execute("SELECT MAX(ts) FROM speedtests").fetchone()[0]
+
     def last_modem_reboot(self):
         with self.connect() as conn:
             row = conn.execute("SELECT MAX(ts) FROM modem_reboots WHERE ok = 1").fetchone()

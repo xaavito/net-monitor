@@ -48,6 +48,10 @@ enabled = true
 interval_minutes = 60
 duration_seconds = 8
 streams = 4
+# Fewer tests at night, when nobody is using the connection: "HH:MM-HH:MM" local time (may cross
+# midnight), with its own interval. "" uses interval_minutes all day.
+night_hours = "23:00-07:00"
+night_interval_minutes = 240
 
 [modem_reboot]
 # Reboots the ISP modem over its SSH CLI when it stays degraded or unreachable. Tested on the Movistar

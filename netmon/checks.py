@@ -150,7 +150,7 @@ def ioda_alerts(asn, since, until, timeout=20):
     return [(a["time"], a["datasource"], a["level"], a["value"], a["historyValue"]) for a in data]
 
 
-def _download(make_request, deadline, totals, index):
+def _download(make_request, deadline, totals, index, errors):
     while time.perf_counter() < deadline:
         try:
             with _open(make_request(), 10) as response:
@@ -159,31 +159,36 @@ def _download(make_request, deadline, totals, index):
                     if not chunk:
                         break
                     totals[index] += len(chunk)
-        except Exception:
+        except Exception as e:
+            errors.append(e)
             return
 
 
-def _upload(make_request, deadline, totals, index):
+def _upload(make_request, deadline, totals, index, errors):
     # Counted per completed POST, so payloads stay small to limit the error at the deadline
     while time.perf_counter() < deadline:
         request = make_request()
         try:
             with _open(request, 10) as response:
                 response.read()
-        except Exception:
+        except Exception as e:
+            errors.append(e)
             return
         totals[index] += len(request.data)
 
 
-def _measure(worker, make_request, duration, streams):
-    totals = [0] * streams
+def _measure(worker, make_request, duration, streams, direction):
+    totals, errors = [0] * streams, []
     start = time.perf_counter()
     deadline = start + duration
-    threads = [threading.Thread(target=worker, args=(make_request, deadline, totals, i)) for i in range(streams)]
+    threads = [threading.Thread(target=worker, args=(make_request, deadline, totals, i, errors)) for i in range(streams)]
     for t in threads:
         t.start()
     for t in threads:
         t.join(duration + 15)
+    # Nothing moved: a rate limit (Cloudflare answers 429) or an outage, not a 0 Mbps connection
+    if not sum(totals):
+        raise RuntimeError(f"{direction} failed: {errors[0] if errors else 'no data transferred'}")
     return sum(totals) * 8 / (time.perf_counter() - start) / 1e6
 
 
@@ -211,7 +216,7 @@ def speedtest(duration, streams, latency_host="1.1.1.1"):
                                       headers={"User-Agent": USER_AGENT, "Content-Type": "application/octet-stream"})
 
     idle = ping("idle", latency_host, 10).latency_ms
-    down, down_ms = _loaded_ping(latency_host, duration, lambda: _measure(_download, down_request, duration, streams))
-    up, up_ms = _loaded_ping(latency_host, duration, lambda: _measure(_upload, up_request, duration, streams))
+    down, down_ms = _loaded_ping(latency_host, duration, lambda: _measure(_download, down_request, duration, streams, "download"))
+    up, up_ms = _loaded_ping(latency_host, duration, lambda: _measure(_upload, up_request, duration, streams, "upload"))
     return {"down_mbps": round(down, 2), "up_mbps": round(up, 2),
             "idle_ms": idle, "down_loaded_ms": down_ms, "up_loaded_ms": up_ms}

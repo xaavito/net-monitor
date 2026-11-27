@@ -207,6 +207,15 @@ Errors like `invalid_auth` or `missing_scope` mean the token or its scope is wro
 Downloads from / uploads to `speed.cloudflare.com` with parallel streams for a fixed duration, and
 measures latency idle and under load (bufferbloat).
 
+Each test moves a few hundred MB, so they are spaced out: every `interval_minutes` (60) during the day
+and every `night_interval_minutes` (240) inside `night_hours` ("23:00-07:00" in the example; "" turns
+the night schedule off). The schedule counts from the last test, manual ones from the dashboard
+included, and a restart doesn't trigger an extra one.
+
+Cloudflare rate-limits its speed endpoints per public IP (HTTP 429), which happens sooner on a shared
+office connection. A test that can't move any data is recorded as failed with the reason, instead of as
+0 Mbps, so it doesn't drag the averages down.
+
 Besides the two charts, the **Speedtest history** card lists every test (download, upload, idle latency
 and latency while downloading and uploading; failed tests with their error) and sums up the range:
 number of tests and failures, and the average, minimum and maximum of download, upload and idle

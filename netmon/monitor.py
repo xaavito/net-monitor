@@ -79,12 +79,20 @@ class Monitor:
             self.stop.wait(max(0, interval - (time.monotonic() - started)))
 
     def _speedtest_loop(self):
-        cfg = self.config["speedtest"]
         # Let a few check cycles land first so a fresh start shows data quickly
         self.stop.wait(60)
         while not self.stop.is_set():
-            self.run_speedtest()
-            self.stop.wait(cfg["interval_minutes"] * 60)
+            last = self.db.last_speedtest()
+            if last is None or time.time() - last >= self.speedtest_interval() * 60:
+                self.run_speedtest()
+            self.stop.wait(60)
+
+    def speedtest_interval(self, now=None):
+        """Minutes between speedtests right now: longer inside [speedtest] night_hours ("HH:MM-HH:MM")."""
+        cfg = self.config["speedtest"]
+        if cfg["night_hours"] and in_hours(cfg["night_hours"], time.localtime(now)):
+            return cfg["night_interval_minutes"]
+        return cfg["interval_minutes"]
 
     def _isp_loop(self):
         while not self.stop.is_set():
@@ -264,6 +272,13 @@ class Monitor:
             self.db.save_speedtest(ts, False, str(e)[:200])
         finally:
             self.speedtest_running.clear()
+
+
+def in_hours(span, t):
+    """Whether struct_time `t` falls in "HH:MM-HH:MM", which may wrap past midnight."""
+    start, end = ([int(x) for x in part.strip().split(":")] for part in span.split("-"))
+    minute, start, end = t.tm_hour * 60 + t.tm_min, start[0] * 60 + start[1], end[0] * 60 + end[1]
+    return start <= minute < end if start <= end else minute >= start or minute < end
 
 
 def classify(samples, thresholds, during_speedtest):
