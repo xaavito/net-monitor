@@ -8,6 +8,12 @@ speedtests and incidents.
 Pure Python 3.11+ standard library, no dependencies. The chart library (uPlot) is vendored so the
 dashboard keeps working while the internet is down.
 
+![Overview: traffic light and per-layer status](docs/overview.png)
+
+![Latency and packet loss charts](docs/dashboard.png)
+
+Screenshots are from the first days of the project; the current dashboard also has the modem hop, the ISP light and the incident list.
+
 ## Run
 
 ```bash
