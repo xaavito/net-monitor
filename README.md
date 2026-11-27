@@ -212,8 +212,10 @@ recorded as failed. A real reboot takes about 3.5 minutes until internet is back
 
 1. ~~Local MVP: checks, SQLite, dashboard~~
 2. ~~Deploy as a systemd service (first on a Pi 3, now on the home server)~~
-3. Alerts on incidents (Telegram / ntfy) once there is a week of data to tune thresholds
-4. Public IP tracking, daily/weekly report, CSV export
+3. ~~Alerts on incidents: Slack direct messages~~
+4. ~~Incidents by date range, and deleting them from the list~~
+5. More alert channels (Telegram, ntfy)
+6. Public IP tracking, daily/weekly report, CSV export
 
 ## License
 
