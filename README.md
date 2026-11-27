@@ -64,15 +64,34 @@ Keep the dashboard on the LAN: it has no authentication. Never port-forward it o
 
 ### Linux (systemd)
 
-`deploy/netmon.service` is a unit template and `deploy/deploy.sh` installs it on a remote host over SSH:
+`deploy/netmon.service` is a unit template: it runs `/usr/bin/python3 -m netmon -c config.toml` as your
+user, starts on boot and restarts after a crash. That `python3` must be 3.11 or newer.
+
+**On the machine itself**, from the cloned folder:
+
+```bash
+cp config.example.toml config.toml   # once; edit it
+sed -e "s|__USER__|$(whoami)|" -e "s|__DIR__|$(pwd)|" deploy/netmon.service \
+  | sudo tee /etc/systemd/system/netmon.service > /dev/null
+sudo systemctl daemon-reload
+sudo systemctl enable --now netmon
+systemctl status netmon
+```
+
+After a `git pull`, apply the update with `sudo systemctl restart netmon`. To remove it:
+`sudo systemctl disable --now netmon && sudo rm /etc/systemd/system/netmon.service`.
+
+**From another machine**, `deploy/deploy.sh` does the same over SSH:
 
 ```bash
 deploy/deploy.sh my-server          # ssh host, "server" by default
 ```
 
-It copies the app with rsync to `~/net-monitor`, creates `config.toml` from the example the first time
-only (never overwritten afterwards), and installs and restarts the `netmon` service. Logs:
-`journalctl -u netmon -f`.
+It copies the app with rsync to `~/net-monitor` on that host, creates `config.toml` from the example the
+first time only (never overwritten afterwards), and installs and restarts the service. The SSH user needs
+`sudo`.
+
+Either way, logs are in `journalctl -u netmon -f`.
 
 If the host runs a firewall, open the dashboard port to the LAN only, e.g. with ufw:
 
