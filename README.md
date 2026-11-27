@@ -56,6 +56,7 @@ most networks. The ones worth a look:
 | `[isp]` | off by default; set your ISP's `asn` and `name` to get the ISP outage light (how to find it is in the example) |
 | `[speedtest] interval_minutes` | how often to measure; each run moves some data |
 | `[modem_reboot]` | off by default, see below |
+| `[slack]` | off by default; direct message to one person when the connection stays bad, see below |
 | `[pihole]` | path to Pi-hole's `pihole-FTL.db` (`""` disables it), plus optional device names and domain signatures |
 
 Keep the dashboard on the LAN: it has no authentication. Never port-forward it on the router.
@@ -149,6 +150,43 @@ alerts on the ISP's network (`[isp] asn` in the config; free API, no key). The d
 the ISP, and incidents that overlap an ISP outage are marked, which tells a local problem (modem, line)
 apart from one affecting the whole ISP. IODA publishes with 10-30 minutes of delay, so the light and the
 marks catch up after the fact.
+
+## Incidents
+
+Consecutive bad cycles are grouped into incidents (degraded, DNS down, internet down, router unreachable),
+plus gaps in the data (`no_data`) and modem reboots. The list in the dashboard:
+
+- **Range:** by default it follows the chart buttons (1h to 30d). The selector next to the title switches
+  it to the **last N days** or to **between two dates** (both days included, in the browser's time zone).
+  The choice is remembered in the browser. Data older than `retention_days` (60 by default) is gone.
+- **Delete:** the ✕ on a row removes that incident from the list, after a confirmation. It is hidden,
+  not erased: the charts and the "OK cycles" figure keep the underlying data. A hidden incident that is
+  still ongoing stays hidden while it lasts.
+
+The API behind it: `GET /api/incidents?hours=N` or `?from=<epoch>&to=<epoch>`, and
+`POST /api/incidents/hide` with `{"state", "start", "end"}` from a listed incident.
+
+## Slack alerts
+
+With a `[slack]` section enabled, the monitor sends a direct message to one person:
+
+- **When a problem lasts** `degraded_minutes` (10 by default). Shorter ones send nothing. A problem that
+  flaps (bad, briefly ok, bad again) counts as one until the connection stays ok for `recovery_minutes`.
+- **When it recovers**, with how long it lasted and any modem reboot in between (`notify_recovery`).
+- **While the internet is down** nothing can reach Slack: the alert waits and, once the connection is
+  back and stable, goes out as a single summary ("Connection was internet down from 14:02 to 14:17").
+  Messages that can't be sent within 24 h are dropped.
+
+Setup, once per workspace (an admin may need to approve the app):
+
+1. At [api.slack.com/apps](https://api.slack.com/apps): **Create New App → From scratch**, pick the workspace.
+2. **OAuth & Permissions → Bot Token Scopes:** add `chat:write`. Then **Install to Workspace**.
+3. Copy the **Bot User OAuth Token** (`xoxb-...`) into `bot_token`.
+4. In the person's Slack profile: **⋮ → Copy member ID**, into `user`. Set `enabled = true`.
+5. Check it: `python3 -m netmon -c config.toml --test-slack` sends a test message and exits. Then
+   restart the monitor.
+
+Errors like `invalid_auth` or `missing_scope` mean the token or its scope is wrong; they show in the logs.
 
 ## Speedtest
 

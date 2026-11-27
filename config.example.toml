@@ -60,6 +60,20 @@ min_hours_between = 6
 # Optional daily reboot, "HH:MM" local time; "" disables it
 nightly_at = ""
 
+[slack]
+# Direct message to one person when the connection stays bad, and again when it recovers. Off unless
+# enabled = true and both bot_token and user are set. Setup steps are in the README.
+enabled = false
+# Bot token (xoxb-...) of a Slack app with the chat:write scope. Keep it only in the config on the host.
+bot_token = ""
+# Member ID of the person to message (Slack profile > ⋮ > Copy member ID), e.g. "U0123ABCD"
+user = ""
+# Alert once a problem (degraded, DNS down, internet down, router unreachable) lasts this long
+degraded_minutes = 10
+# The connection must stay ok this long before it counts as recovered
+recovery_minutes = 2
+notify_recovery = true
+
 [isp]
 # Outages of the whole ISP, as detected by IODA (Georgia Tech). asn = 0 disables it.
 # Find your ASN with: whois $(curl -s https://api.ipify.org) | grep -i -E 'aut-num|origin'

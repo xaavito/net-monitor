@@ -7,6 +7,7 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 from . import checks, modem as modem_cli
+from .alerts import SlackAlerts
 
 log = logging.getLogger("netmon")
 
@@ -41,6 +42,7 @@ class Monitor:
         self.gateway_dns_seen = False
         self.gateway_dns_names = {s["name"] for s in config["dns"]["servers"] if s["host"] == "gateway"}
         self.last_nightly = None
+        self.alerts = SlackAlerts(config["slack"], db)
 
     def start(self):
         threading.Thread(target=self._loop, name="checks", daemon=True).start()
@@ -137,6 +139,7 @@ class Monitor:
         if state != "ok":
             log.warning("%s: %s", state, reason)
         self._maybe_reboot_modem(samples, during_speedtest)
+        self.alerts.observe(ts, state, reason)
 
     def _maybe_reboot_modem(self, samples, during_speedtest):
         cfg = self.config["modem_reboot"]

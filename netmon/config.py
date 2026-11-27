@@ -10,6 +10,8 @@ DEFAULTS = {
     "speedtest": {"enabled": True, "interval_minutes": 60, "duration_seconds": 8, "streams": 4},
     "modem_reboot": {"enabled": False, "user": "admin", "password": "", "degraded_minutes": 15,
                      "min_hours_between": 6, "nightly_at": ""},
+    "slack": {"enabled": False, "bot_token": "", "user": "", "degraded_minutes": 10, "recovery_minutes": 2,
+              "notify_recovery": True},
     "isp": {"name": "ISP", "asn": 0, "interval_minutes": 10, "max_outage_hours": 12},
     # db_path "" disables it; names maps IP or MAC address -> device name
     "pihole": {"db_path": "", "window_minutes": 15, "names": {}, "signatures": {}},
