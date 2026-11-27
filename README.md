@@ -1,8 +1,8 @@
 # net-monitor
 
-Home internet health monitor meant to run 24/7 on the home server. Every cycle it pings the router and
-a few public hosts, queries several DNS resolvers, and makes HTTP requests; every hour it runs a
-speedtest. Results go to SQLite and a LAN-only dashboard shows latency, loss, DNS/HTTP times,
+Home internet health monitor meant to run 24/7 on an always-on machine in the LAN (a Raspberry Pi, a
+home server or a Mac). Every cycle it pings the router and
+a few public hosts, queries several DNS resolvers, and makes HTTP requests; every hour it runs a speedtest. Results go to SQLite and a LAN-only dashboard shows latency, loss, DNS/HTTP times,
 speedtests and incidents.
 
 Pure Python 3.11+ standard library, no dependencies. The chart library (uPlot) is vendored so the
@@ -14,30 +14,100 @@ dashboard keeps working while the internet is down.
 
 Screenshots are from the first days of the project; the current dashboard also has the modem hop, the ISP light and the incident list.
 
+## Requirements
+
+- **Python 3.11 or newer** (it uses `tomllib`). Nothing to `pip install`.
+- The system `ping`, run as a regular user. Linux and macOS are supported.
+- Optional: a Pi-hole on the same host (names the LAN clients active before each incident) and an ISP
+  modem with an SSH CLI (automatic modem reboot, see below).
+
+Check your version with `python3 --version`. On **macOS** the `python3` that ships with the system is 3.9,
+so install a newer one:
+
+```bash
+brew install python@3.12        # then run netmon with python3.12
+```
+
+Avoid the python.org installer, or run its `Install Certificates.command` afterwards: without it some
+HTTPS checks fail with `CERTIFICATE_VERIFY_FAILED`. On **Debian/Ubuntu/Raspberry Pi OS**, bookworm (12)
+and later already ship Python 3.11+.
+
 ## Run
 
 ```bash
-cp config.example.toml config.toml
+git clone https://github.com/xaavito/net-monitor.git
+cd net-monitor
+cp config.example.toml config.toml   # then edit it, see Configuration
 python3 -m netmon -c config.toml
 ```
 
-Dashboard on `http://<host>:8080`. `?hours=1` in the URL picks the range.
+Dashboard on `http://<host>:8080`. `?hours=1` in the URL picks the range. Data goes to `data/netmon.db`.
 
-## Deploy to the server
+## Configuration
+
+Everything lives in `config.toml`; `config.example.toml` documents every option. The defaults work on
+most networks. The ones worth a look:
+
+| Option | What to set |
+|---|---|
+| `[ping] gateway` | `"auto"` detects the default gateway; set an IP to override it |
+| `[ping] modem` | `"auto"` takes the 2nd hop when it is a private address (double NAT: a mesh or router behind the ISP modem). Without double NAT that hop is often an ISP router that ignores ping and shows as down; set `""` then |
+| `[isp]` | your ISP's ASN for the outage light (`asn = 0` disables it) |
+| `[speedtest] interval_minutes` | how often to measure; each run moves some data |
+| `[modem_reboot]` | off by default, see below |
+| `[pihole] db_path` | path to Pi-hole's `pihole-FTL.db`; `""` disables it |
+
+Keep the dashboard on the LAN: it has no authentication. Never port-forward it on the router.
+
+## Run it as a service
+
+### Linux (systemd)
+
+`deploy/netmon.service` is a unit template and `deploy/deploy.sh` installs it on a remote host over SSH:
 
 ```bash
-deploy/deploy.sh          # ssh host "server" by default
+deploy/deploy.sh my-server          # ssh host, "server" by default
 ```
 
-Copies the app with rsync and installs/restarts the `netmon` systemd service. `config.toml` is created on
-the server only the first time (speedtest every 3 h) and never overwritten. The server runs ufw, so the dashboard
-port needs a LAN-only rule:
+It copies the app with rsync to `~/net-monitor`, creates `config.toml` from the example the first time
+only (never overwritten afterwards), and installs and restarts the `netmon` service. Logs:
+`journalctl -u netmon -f`.
+
+If the host runs a firewall, open the dashboard port to the LAN only, e.g. with ufw:
 
 ```bash
-sudo ufw allow proto tcp from 192.168.68.0/24 to any port 8080 comment "netmon dashboard (LAN only)"
+sudo ufw allow proto tcp from 192.168.1.0/24 to any port 8080 comment "netmon dashboard (LAN only)"
 ```
 
-Logs: `journalctl -u netmon -f`.
+### macOS (launchd)
+
+Save as `~/Library/LaunchAgents/com.example.netmon.plist`, fixing the two paths:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.example.netmon</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/python3.12</string>
+    <string>-m</string><string>netmon</string>
+    <string>-c</string><string>config.toml</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/you/net-monitor</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>/Users/you/net-monitor/data/netmon.log</string>
+</dict>
+</plist>
+```
+
+```bash
+launchctl load ~/Library/LaunchAgents/com.example.netmon.plist     # unload to stop it
+```
+
+The Mac must stay awake for the monitor to run; while it sleeps the dashboard shows `no_data`.
 
 ## Cycle states
 
@@ -67,10 +137,14 @@ measures latency idle and under load (bufferbloat).
 
 ## Modem reboot
 
-With `[modem_reboot] enabled = true`, the monitor reboots the ISP modem over its SSH CLI (`set reboot on`
-on the Movistar Askey RTF8115VW) when the modem hop stays slow or unreachable for `degraded_minutes`,
-at most once every `min_hours_between`. The dashboard also gets a "Reboot modem" button. The password
-lives only in `config.toml` on the server.
+Off by default. With `[modem_reboot] enabled = true` and the modem's password set, the monitor reboots the
+ISP modem over SSH when the modem hop stays slow or unreachable for `degraded_minutes`, at most once every
+`min_hours_between`. The dashboard also gets a "Reboot modem" button. Keep the password only in
+`config.toml` on the host running the monitor.
+
+It only works with the **Movistar Askey RTF8115VW** (Movistar Argentina), whose SSH CLI reboots with
+`set reboot on`. Other modems need their own command in `netmon/modem.py`; on one without SSH the reboot
+just fails and is recorded as failed.
 
 The modem sometimes accepts the command and keeps running, so a reboot only counts once the modem
 stops answering ping within 60 s; otherwise the command is sent once more, and a second miss is

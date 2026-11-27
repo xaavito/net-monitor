@@ -3,6 +3,9 @@ import logging
 import signal
 import sys
 
+if sys.version_info < (3, 11):
+    sys.exit(f"netmon needs Python 3.11 or newer (tomllib); this is {sys.version.split()[0]} at {sys.executable}")
+
 from . import config as config_module
 from .clients import PiholeClients
 from .db import Database
