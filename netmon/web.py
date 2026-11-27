@@ -24,13 +24,15 @@ def serve(config, db, monitor, clients):
                 "/api/status": lambda: status(db, monitor),
                 "/api/series": lambda: series(db, params.get("kind", "ping"), hours(params), interval),
                 "/api/speedtests": lambda: speedtests(db, hours(params)),
-                "/api/incidents": lambda: incidents(db, hours(params), interval, config["isp"], clients),
+                "/api/incidents": lambda: incidents(db, *window(params), interval, config["isp"], clients),
             }
             if url.path in routes:
                 return self._json(routes[url.path]())
             self._static(url.path)
 
         def do_POST(self):
+            if urlparse(self.path).path == "/api/incidents/hide":
+                return self._hide_incident()
             if urlparse(self.path).path == "/api/modem/reboot":
                 ok, detail = monitor.reboot_modem("manual, from the dashboard")
                 return self._json({"ok": ok, "detail": detail}, 200 if ok else 409)
@@ -40,6 +42,15 @@ def serve(config, db, monitor, clients):
                 return self._json({"started": False, "reason": "already running"}, 409)
             threading.Thread(target=monitor.run_speedtest, daemon=True).start()
             self._json({"started": True})
+
+        def _hide_incident(self):
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                state, start, end = str(body["state"]), float(body["start"]), float(body["end"])
+            except (ValueError, KeyError, TypeError):
+                return self._json({"error": "expected state, start and end"}, 400)
+            db.hide_incident(state, start, end, time.time())
+            self._json({"hidden": True})
 
         def _json(self, payload, code=200):
             body = json.dumps(payload).encode()
@@ -70,6 +81,15 @@ def serve(config, db, monitor, clients):
 
 def hours(params):
     return min(max(float(params.get("hours", 24)), 0.25), 24 * 365)
+
+
+def window(params):
+    """(since, until) from `from`/`to` epoch seconds, or the last `hours`."""
+    now = time.time()
+    if "from" in params:
+        since = float(params["from"])
+        return since, max(since, min(float(params.get("to", now)), now))
+    return now - hours(params) * 3600, now
 
 
 def status(db, monitor):
@@ -174,11 +194,11 @@ def speedtests(db, hours):
 ONSET_QUIET_SECONDS = 600
 
 
-def incidents(db, hours, interval, isp_cfg, clients=None):
+def incidents(db, since, until, interval, isp_cfg, clients=None):
     """Collapses consecutive non-ok cycles into incidents; gaps in the data become 'no_data'."""
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT ts, state, reason FROM cycles WHERE ts >= ? ORDER BY ts", (time.time() - hours * 3600,)
+            "SELECT ts, state, reason FROM cycles WHERE ts >= ? AND ts <= ? ORDER BY ts", (since, until)
         ).fetchall()
     result = []
     current = None
@@ -212,13 +232,17 @@ def incidents(db, hours, interval, isp_cfg, clients=None):
         last_end = i["end"]
     with db.connect() as conn:
         reboots = conn.execute(
-            "SELECT * FROM modem_reboots WHERE ts >= ? ORDER BY ts", (time.time() - hours * 3600,)
+            "SELECT * FROM modem_reboots WHERE ts >= ? AND ts <= ? ORDER BY ts", (since, until)
         ).fetchall()
     for r in reboots:
         verdict = "sent" if r["ok"] else "failed: " + (r["detail"] or "")
         result.append({"state": "modem_reboot", "start": r["ts"], "end": r["ts"], "reasons": [f"{r['trigger']} ({verdict})"]})
+    # A hidden incident stays hidden while it grows or when the range cuts it: match by overlap
+    hidden = db.hidden_incidents(since, until)
+    result = [i for i in result if not any(
+        h["state"] == i["state"] and h["start"] <= i["end"] and h["end"] >= i["start"] for h in hidden)]
     result.sort(key=lambda i: i["start"])
-    outages = isp_outages(db, time.time() - hours * 3600, isp_cfg) if isp_cfg["asn"] else []
+    outages = isp_outages(db, since, isp_cfg) if isp_cfg["asn"] else []
     now = time.time()
     for i in result:
         i["reasons"] = i["reasons"][:5]

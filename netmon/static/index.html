@@ -78,9 +78,23 @@
 
     <div class="grid2">
       <section class="card">
-        <h2>Incidents</h2>
+        <div class="card-head">
+          <h2>Incidents</h2>
+          <div class="inc-filter">
+            <select id="inc-mode" aria-label="Incidents range">
+              <option value="charts">Same range as charts</option>
+              <option value="days">Last days</option>
+              <option value="dates">Between dates</option>
+            </select>
+            <input id="inc-days" type="number" min="1" max="365" value="7" aria-label="Days" hidden>
+            <span id="inc-dates" hidden>
+              <input id="inc-from" type="date" aria-label="From"> – <input id="inc-to" type="date" aria-label="To">
+            </span>
+          </div>
+        </div>
+        <div id="inc-count" class="muted inc-count"></div>
         <table>
-          <thead><tr><th>Start</th><th>Duration</th><th>State</th><th>Detail</th></tr></thead>
+          <thead><tr><th>Start</th><th>Duration</th><th>State</th><th>Detail</th><th></th></tr></thead>
           <tbody id="incidents"></tbody>
         </table>
       </section>

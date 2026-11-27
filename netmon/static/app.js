@@ -207,18 +207,79 @@ async function loadStatus() {
 
 let ispName = "ISP";
 
+const MAX_INCIDENT_ROWS = 200;
+let incidentRows = [];
+
+// Local midnight of a yyyy-mm-dd input, in epoch seconds
+const dayStart = (value) => new Date(`${value}T00:00:00`).getTime() / 1000;
+
+function incidentsQuery() {
+  const mode = document.getElementById("inc-mode").value;
+  if (mode === "days") {
+    const days = Math.max(1, Number(document.getElementById("inc-days").value) || 1);
+    return `hours=${days * 24}`;
+  }
+  if (mode === "dates") {
+    const from = document.getElementById("inc-from").value;
+    const to = document.getElementById("inc-to").value;
+    if (from && to) return `from=${dayStart(from)}&to=${dayStart(to) + 86400}`;
+  }
+  return `hours=${hours}`;
+}
+
 async function loadIncidents() {
-  const list = await api(`/api/incidents?hours=${hours}`);
-  document.getElementById("incidents").innerHTML = list.length
-    ? list.slice(0, 100).map((i) => `
+  const list = await api(`/api/incidents?${incidentsQuery()}`);
+  incidentRows = list.slice(0, MAX_INCIDENT_ROWS);
+  document.getElementById("inc-count").textContent = list.length > MAX_INCIDENT_ROWS
+    ? `${list.length} incidents, showing the latest ${MAX_INCIDENT_ROWS}` : list.length ? `${list.length} incidents` : "";
+  document.getElementById("incidents").innerHTML = incidentRows.length
+    ? incidentRows.map((i, n) => `
       <tr>
         <td>${time(i.start)}</td>
         <td>${duration(i.duration)}</td>
         <td><span class="state s-${i.state}">${STATE_LABELS[i.state] ?? i.state}</span></td>
         <td class="muted">${i.isp_outage ? `<span class="badge">${escape(ispName)} outage too</span> ` : ""}${i.reasons.map(escape).join("<br>")}${before(i.before)}</td>
+        <td><button class="remove" data-row="${n}" title="Delete this incident" aria-label="Delete this incident">✕</button></td>
       </tr>`).join("")
-    : '<tr><td colspan="4" class="muted">No incidents in this range</td></tr>';
+    : '<tr><td colspan="5" class="muted">No incidents in this range</td></tr>';
 }
+
+document.getElementById("incidents").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button.remove");
+  if (!btn) return;
+  const i = incidentRows[Number(btn.dataset.row)];
+  if (!confirm(`Delete the ${STATE_LABELS[i.state] ?? i.state} incident of ${time(i.start)} from the list?`)) return;
+  btn.disabled = true;
+  await fetch("/api/incidents/hide", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ state: i.state, start: i.start, end: i.end }),
+  });
+  loadIncidents();
+});
+
+function setupIncidentFilter() {
+  const mode = document.getElementById("inc-mode");
+  const days = document.getElementById("inc-days");
+  const from = document.getElementById("inc-from");
+  const to = document.getElementById("inc-to");
+  const today = new Date();
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  to.value = to.max = from.max = iso(today);
+  from.value = iso(new Date(today.getTime() - 7 * 86400000));
+  mode.value = localStorageGet("incMode") || "charts";
+  days.value = localStorageGet("incDays") || 7;
+  const sync = () => {
+    days.hidden = mode.value !== "days";
+    document.getElementById("inc-dates").hidden = mode.value !== "dates";
+  };
+  sync();
+  mode.addEventListener("change", () => { localStorageSet("incMode", mode.value); sync(); loadIncidents(); });
+  days.addEventListener("change", () => { localStorageSet("incDays", days.value); loadIncidents(); });
+  from.addEventListener("change", loadIncidents);
+  to.addEventListener("change", loadIncidents);
+}
+setupIncidentFilter();
 
 function before(clients) {
   if (!clients?.length) return "";

@@ -48,6 +48,14 @@ CREATE TABLE IF NOT EXISTS isp_alerts (
     history_value REAL,
     PRIMARY KEY (ts, datasource)
 );
+
+CREATE TABLE IF NOT EXISTS hidden_incidents (
+    state TEXT NOT NULL,
+    start REAL NOT NULL,
+    "end" REAL NOT NULL,
+    hidden_at REAL NOT NULL,
+    PRIMARY KEY (state, start)
+);
 """
 
 
@@ -111,7 +119,18 @@ class Database:
             row = conn.execute("SELECT MAX(ts) FROM modem_reboots WHERE ok = 1").fetchone()
         return row[0]
 
+    def hide_incident(self, state, start, end, now):
+        with self.connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO hidden_incidents VALUES (?, ?, ?, ?)", (state, start, end, now))
+
+    def hidden_incidents(self, since, until):
+        with self.connect() as conn:
+            return conn.execute(
+                'SELECT state, start, "end" FROM hidden_incidents WHERE "end" >= ? AND start <= ?', (since, until)
+            ).fetchall()
+
     def prune(self, before_ts):
         with self.connect() as conn:
             for table in ("samples", "cycles", "speedtests", "isp_alerts", "modem_reboots"):
                 conn.execute(f"DELETE FROM {table} WHERE ts < ?", (before_ts,))
+            conn.execute('DELETE FROM hidden_incidents WHERE "end" < ?', (before_ts,))
