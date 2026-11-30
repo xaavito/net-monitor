@@ -10,6 +10,9 @@ db_path = "data/netmon.db"
 # Bind to the LAN only; never port-forward this on the router.
 host = "0.0.0.0"
 port = 8080
+# File holding a PIN hash (written by server-status' deploy/set-pin.sh). When set, the "Reboot modem"
+# button asks for that PIN; "" keeps a plain confirmation.
+pin_file = ""
 
 [ping]
 count = 5

@@ -233,6 +233,11 @@ It only works with the **Movistar Askey RTF8115VW** (Movistar Argentina), whose 
 `set reboot on`. Other modems need their own command in `netmon/modem.py`; on one without SSH the reboot
 just fails and is recorded as failed.
 
+Set `[web] pin_file` to a PIN hash file (one line, written by server-status' `deploy/set-pin.sh`) so the
+button asks for a PIN. Whatever the setting, the dashboard's buttons only work from the dashboard itself: requests
+need a custom header (which other sites can't send without a CORS preflight that netmon never grants) and a
+LAN-only host name, which blocks cross-site requests and DNS rebinding.
+
 The modem sometimes accepts the command and keeps running, so a reboot only counts once the modem
 stops answering ping within 60 s; otherwise the command is sent once more, and a second miss is
 recorded as failed. A real reboot takes about 3.5 minutes until internet is back.

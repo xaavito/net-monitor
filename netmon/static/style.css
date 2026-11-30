@@ -158,3 +158,16 @@ button.remove:hover:not(:disabled) { color: var(--critical); }
 .before { margin-top: 4px; }
 .before summary { cursor: pointer; }
 .before ul { margin: 4px 0 0; padding-left: 18px; color: var(--ink); }
+
+dialog {
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--ink);
+  padding: 20px; width: min(380px, calc(100vw - 32px));
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+dialog label { display: grid; gap: 4px; margin-top: 12px; }
+dialog input {
+  font: inherit; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--page); color: var(--ink);
+}
+.dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+button.primary { background: var(--ink); color: var(--surface); }

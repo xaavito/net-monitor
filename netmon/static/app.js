@@ -193,6 +193,7 @@ async function loadStatus() {
 
   const rebootBtn = document.getElementById("modem-reboot-btn");
   rebootBtn.hidden = !s.modem_reboot;
+  lastStatus = s;
 
   const btn = document.getElementById("speedtest-btn");
   btn.disabled = s.speedtest_running;
@@ -209,6 +210,9 @@ async function loadStatus() {
 }
 
 let ispName = "ISP";
+let lastStatus = null;
+// The server only accepts actions carrying this header, which other sites can't send
+const ACTION_HEADERS = { "Content-Type": "application/json", "X-Requested-By": "netmon" };
 
 const MAX_INCIDENT_ROWS = 200;
 let incidentRows = [];
@@ -275,7 +279,7 @@ document.getElementById("incidents").addEventListener("click", async (e) => {
   btn.disabled = true;
   await fetch("/api/incidents/hide", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: ACTION_HEADERS,
     body: JSON.stringify({ state: i.state, start: i.start, end: i.end }),
   });
   loadIncidents();
@@ -388,12 +392,30 @@ document.querySelectorAll("#ranges button").forEach((btn) => {
   });
 });
 
+// Asks for the PIN in a dialog; resolves to the PIN, or null when cancelled
+function askPin() {
+  const dialog = document.getElementById("pin-dialog");
+  const input = document.getElementById("pin-input");
+  input.value = "";
+  dialog.showModal();
+  input.focus();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok" ? input.value : null), { once: true });
+  });
+}
+
 document.getElementById("modem-reboot-btn").addEventListener("click", async (e) => {
-  if (!confirm("Reboot the ISP modem? Internet drops for a few minutes.")) return;
+  let pin = null;
+  if (lastStatus?.modem_reboot_pin) {
+    pin = await askPin();
+    if (pin === null) return;
+  } else if (!confirm("Reboot the ISP modem? Internet drops for a few minutes.")) return;
   e.target.disabled = true;
   e.target.textContent = "Rebooting…";
   try {
-    const res = await (await fetch("/api/modem/reboot", { method: "POST" })).json();
+    const res = await (await fetch("/api/modem/reboot", {
+      method: "POST", headers: ACTION_HEADERS, body: JSON.stringify({ pin }),
+    })).json();
     alert(res.ok ? `Modem is rebooting: ${res.detail}. Internet is back in about 4 minutes.` : `Reboot failed: ${res.detail}`);
   } finally {
     e.target.disabled = false;
@@ -403,7 +425,7 @@ document.getElementById("modem-reboot-btn").addEventListener("click", async (e) 
 });
 
 document.getElementById("speedtest-btn").addEventListener("click", async () => {
-  await fetch("/api/speedtest", { method: "POST" });
+  await fetch("/api/speedtest", { method: "POST", headers: ACTION_HEADERS });
   loadStatus();
 });
 

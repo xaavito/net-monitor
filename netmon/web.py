@@ -7,6 +7,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from .auth import Guard
+
 STATIC = Path(__file__).parent / "static"
 MAX_POINTS = 600
 
@@ -15,13 +17,14 @@ log = logging.getLogger("netmon.web")
 
 def serve(config, db, monitor, clients):
     interval = config["monitor"]["interval_seconds"]
+    guard = Guard(config["web"]["pin_file"], "netmon")
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             url = urlparse(self.path)
             params = {k: v[0] for k, v in parse_qs(url.query).items()}
             routes = {
-                "/api/status": lambda: status(db, monitor),
+                "/api/status": lambda: {**status(db, monitor), "modem_reboot_pin": guard.pin_required()},
                 "/api/series": lambda: series(db, params.get("kind", "ping"), hours(params), interval),
                 "/api/speedtests": lambda: speedtests(db, *window(params)),
                 "/api/incidents": lambda: incidents(db, *window(params), interval, isp_info(monitor), clients,
@@ -32,9 +35,21 @@ def serve(config, db, monitor, clients):
             self._static(url.path)
 
         def do_POST(self):
+            # Only the dashboard itself may trigger actions; the modem reboot also needs the PIN when one is set
+            refused = guard.check_origin(self.headers)
+            if refused:
+                return self._json({"error": refused, "detail": refused}, 403)
             if urlparse(self.path).path == "/api/incidents/hide":
                 return self._hide_incident()
             if urlparse(self.path).path == "/api/modem/reboot":
+                try:
+                    body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)) or b"{}")
+                except ValueError:
+                    body = {}
+                allowed, code, error = guard.check(self.headers, body.get("pin"))
+                if not allowed:
+                    log.warning("modem reboot refused from %s: %s", self.headers.get("X-Real-IP") or self.client_address[0], error)
+                    return self._json({"ok": False, "detail": error}, code)
                 ok, detail = monitor.reboot_modem("manual, from the dashboard")
                 return self._json({"ok": ok, "detail": detail}, 200 if ok else 409)
             if urlparse(self.path).path != "/api/speedtest":

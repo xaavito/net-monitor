@@ -112,6 +112,18 @@
     </section>
   </main>
 
+  <dialog id="pin-dialog">
+    <form method="dialog">
+      <h2>Reboot the ISP modem?</h2>
+      <p class="muted">Internet drops for about four minutes.</p>
+      <label>PIN <input id="pin-input" type="password" autocomplete="current-password" required></label>
+      <div class="dialog-buttons">
+        <button value="cancel" formnovalidate class="action">Cancel</button>
+        <button value="ok" class="action primary">Reboot</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="vendor/uPlot.iife.min.js"></script>
   <script src="app.js"></script>
 </body>
