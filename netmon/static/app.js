@@ -126,6 +126,35 @@ function evaluateIsp(isp) {
   return { level: isp.level === "critical" ? "bad" : "warn", detail: `outage since ${time(since)} (${sources})` };
 }
 
+const popLabel = (code, name) => (name ? `${name.split(",")[0]} (${code})` : code);
+
+function noticeText(n) {
+  if (n.kind === "maintenance") return `${n.name} maintenance${n.until ? ` until ${time(Date.parse(n.until) / 1000)}` : ""}`;
+  if (n.kind === "component") return `${n.name}: ${n.status.replace("_", " ")}`;
+  return `${n.name} (${n.status})`;
+}
+
+function evaluateProvider(p) {
+  if (!p.notices.length && p.error && !p.colo) return { level: "unknown", detail: "status page unreachable" };
+  const rerouted = p.colo && p.usual && p.colo !== p.usual;
+  const via = p.colo ? `via ${popLabel(p.colo, p.colo_name)}${rerouted ? `, usually ${popLabel(p.usual, p.usual_name)}` : ""}` : "";
+  const serious = p.notices.some((n) => n.kind === "incident" && ["major", "critical"].includes(n.impact));
+  const level = serious ? "bad" : p.notices.length || rerouted ? "warn" : "good";
+  const notes = p.notices.length ? p.notices.map(noticeText) : ["nothing reported"];
+  return { level, detail: [via, ...notes].filter(Boolean).join(" · ") };
+}
+
+// Status-page notices that were up around an incident
+function providerBadges(list) {
+  return (list ?? []).map((p) => {
+    const parts = [
+      p.rerouted.length ? `via ${p.rerouted.join(", ")} instead of ${p.usual}` : "",
+      ...p.notices.map((n) => (n.kind === "component" ? `${n.name}: ${n.status.replace("_", " ")}` : n.name)),
+    ].filter(Boolean);
+    return `<span class="badge">${escape(p.name)}: ${escape(parts.join(" · "))}</span> `;
+  }).join("");
+}
+
 function renderOverview(state, s) {
   const lamp = LAMPS[state];
   document.querySelectorAll("#light .lamp").forEach((el) => el.classList.toggle("on", el.classList.contains(lamp)));
@@ -133,8 +162,12 @@ function renderOverview(state, s) {
   document.getElementById("headline").textContent = HEADLINES[state] ?? STATE_LABELS[state] ?? state;
   const ispDown = s?.isp && ["warning", "critical"].includes(s.isp.level);
   const reason = s?.cycle?.during_speedtest ? "speedtest running" : (s?.cycle?.reason ?? "");
-  document.getElementById("reason").textContent = state !== "ok" && ispDown
-    ? `${reason} · ${s.isp.name} has an outage too` : reason;
+  const noticed = (s?.providers ?? []).filter((p) => p.notices.length || (p.colo && p.usual && p.colo !== p.usual));
+  document.getElementById("reason").textContent = state === "ok" ? reason : [
+    reason,
+    ...(ispDown ? [`${s.isp.name} has an outage too`] : []),
+    ...noticed.map((p) => (p.notices.length ? `${p.name}: ${p.notices[0].name}` : `${p.name} via ${p.colo} instead of ${p.usual}`)),
+  ].filter(Boolean).join(" · ");
   document.title = state === "ok" ? "Net Monitor" : `${STATE_LABELS[state] ?? state} · Net Monitor`;
   setFavicon(lamp);
 
@@ -154,6 +187,7 @@ function renderOverview(state, s) {
     const isp = evaluateIsp(s.isp);
     lights.push(["ISP", { ...isp, detail: `${s.isp.name} · ${isp.detail}` }]);
   }
+  for (const p of s?.providers ?? []) lights.push([p.name, evaluateProvider(p)]);
   list.innerHTML = lights.map(([name, { level, detail }]) =>
     `<li class="layer l-${level}"><span class="dot"></span><span class="name">${escape(name)}</span><span class="muted">${escape(detail)}</span></li>`,
   ).join("");
@@ -265,7 +299,7 @@ async function loadIncidents() {
         <td>${time(i.start)}</td>
         <td>${duration(i.duration)}</td>
         <td><span class="state s-${i.state}">${STATE_LABELS[i.state] ?? i.state}</span></td>
-        <td class="muted">${i.isp_outage ? `<span class="badge">${escape(ispName)} outage too</span> ` : ""}${i.reasons.map(escape).join("<br>")}${impact(i.impact)}${before(i.before)}</td>
+        <td class="muted">${i.isp_outage ? `<span class="badge">${escape(ispName)} outage too</span> ` : ""}${providerBadges(i.providers)}${i.reasons.map(escape).join("<br>")}${impact(i.impact)}${before(i.before)}</td>
         <td><button class="remove" data-row="${n}" title="Delete this incident" aria-label="Delete this incident">✕</button></td>
       </tr>`).join("")
     : '<tr><td colspan="5" class="muted">No incidents in this range</td></tr>';

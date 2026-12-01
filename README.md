@@ -156,6 +156,26 @@ for the public IP of the connection and the network (ASN) it belongs to, and tak
 name. It re-checks every 6 hours, so a laptop that moves from home to the office follows along; alerts
 are stored per ASN, so two ISPs never mix. A number in `asn` fixes the ISP; `0` turns the light off.
 
+## Provider status pages
+
+The public hosts the checks go through have their own outages and maintenance. Every 15 minutes, and
+right away when a cycle goes bad (at most every 5 minutes), the monitor reads their status pages
+(any [Statuspage.io](https://www.atlassian.com/software/statuspage) page, through its
+`/api/v2/summary.json`). Each provider gets a light in the dashboard, and each incident lists what the
+providers reported around it.
+
+Cloudflare is on by default. Its page always lists a dozen data centers (PoPs) in maintenance somewhere,
+so the monitor first asks `https://1.1.1.1/cdn-cgi/trace` which one this connection reaches (`colo`,
+e.g. `EZE`) and keeps that history: only notices about the current data center, or about the one it
+usually reaches (the most frequent in the last 7 days), count, plus major or critical incidents. When the
+connection lands on another data center than usual, that shows too. This is what explained a day of
+~100 ms and 5-8% loss to 1.1.1.1 while Google stayed at 8 ms: São Paulo and Santiago were under
+maintenance, and the traffic went to Rio de Janeiro.
+
+Cloudflare marks a data center in maintenance on its component, often without a maintenance event, so
+the component status is what counts. Google Public DNS and Quad9 have no Statuspage-style page, so
+they are not covered. Add other pages under `[providers]`; `pages = []` turns this off.
+
 ## Incidents
 
 Consecutive bad cycles are grouped into incidents (degraded, DNS down, internet down, router unreachable),
@@ -170,6 +190,9 @@ plus gaps in the data (`no_data`) and modem reboots. The list in the dashboard:
   and internet target the packets lost out of those sent, per DNS server and web check the failed
   attempts, and the average and worst latency of each. While an incident is ongoing the last few minutes
   may be missing, since checks are written to disk every `flush_seconds`.
+- **Providers:** a badge with what a provider's status page reported around the incident, e.g.
+  "Cloudflare: via GIG instead of GRU · São Paulo, Brazil - (GRU): under maintenance". Only readings
+  from the last `interval_minutes` before the incident and up to 5 minutes after it count.
 - **Delete:** the ✕ on a row removes that incident from the list, after a confirmation. It is hidden,
   not erased: the charts and the "OK cycles" figure keep the underlying data. A hidden incident that is
   still ongoing stays hidden while it lasts.
@@ -248,8 +271,9 @@ recorded as failed. A real reboot takes about 3.5 minutes until internet is back
 2. ~~Deploy as a systemd service (first on a Pi 3, now on the home server)~~
 3. ~~Alerts on incidents: Slack direct messages~~
 4. ~~Incidents by date range, and deleting them from the list~~
-5. More alert channels (Telegram, ntfy)
-6. Public IP tracking, daily/weekly report, CSV export
+5. ~~Provider status pages (Cloudflare) next to incidents~~
+6. More alert channels (Telegram, ntfy)
+7. Public IP tracking, daily/weekly report, CSV export
 
 ## License
 

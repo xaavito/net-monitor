@@ -28,7 +28,7 @@ def serve(config, db, monitor, clients):
                 "/api/series": lambda: series(db, params.get("kind", "ping"), hours(params), interval),
                 "/api/speedtests": lambda: speedtests(db, *window(params)),
                 "/api/incidents": lambda: incidents(db, *window(params), interval, isp_info(monitor), clients,
-                                                    config["ping"]["count"]),
+                                                    config["ping"]["count"], config["providers"]["interval_minutes"]),
             }
             if url.path in routes:
                 return self._json(routes[url.path]())
@@ -131,6 +131,7 @@ def status(db, monitor):
         "speedtest": dict(speed) if speed else None,
         "uptime_24h": (day["ok"] / day["total"] * 100) if day["total"] else None,
         "isp": isp_status(db, monitor),
+        "providers": list(monitor.providers.values()),
         "modem_reboot": bool(monitor.config["modem_reboot"]["enabled"] and monitor.modem),
     }
 
@@ -247,7 +248,25 @@ def impact(db, start, end, ping_count):
 
 
 
-def incidents(db, since, until, interval, isp, clients=None, ping_count=5):
+def provider_notes(checks, start, end, recheck_minutes):
+    """Per provider, what its status page said around an incident, if anything; checks are sorted by ts."""
+    # The reading before the incident still holds until the next one
+    window = [c for c in checks if start - recheck_minutes * 60 <= c["ts"] <= end + PROVIDER_LAG_SECONDS]
+    result = {}
+    for c in window:
+        entry = result.setdefault(c["provider"], {"name": c["provider"], "rerouted": [], "usual": c["usual"], "notices": []})
+        if c["colo"] and c["usual"] and c["colo"] != c["usual"] and c["colo"] not in entry["rerouted"]:
+            entry["rerouted"].append(c["colo"])
+        for n in c["notices"]:
+            if n["name"] not in (x["name"] for x in entry["notices"]):
+                entry["notices"].append(n)
+    return [e for e in result.values() if e["rerouted"] or e["notices"]]
+
+
+PROVIDER_LAG_SECONDS = 300
+
+
+def incidents(db, since, until, interval, isp, clients=None, ping_count=5, provider_minutes=15):
     """Collapses consecutive non-ok cycles into incidents; gaps in the data become 'no_data'."""
     with db.connect() as conn:
         rows = conn.execute(
@@ -299,8 +318,11 @@ def incidents(db, since, until, interval, isp, clients=None, ping_count=5):
         if i["state"] not in ("no_data", "modem_reboot"):
             i["impact"] = impact(db, i["start"], i["end"], ping_count)
     outages = isp_outages(db, since, isp) if isp else []
+    checks = db.provider_checks(since - provider_minutes * 60, until + PROVIDER_LAG_SECONDS)
     now = time.time()
     for i in result:
+        if checks and i["state"] not in ("no_data", "modem_reboot"):
+            i["providers"] = provider_notes(checks, i["start"], i["end"], provider_minutes)
         i["reasons"] = i["reasons"][:5]
         i["duration"] = i["end"] - i["start"]
         # IODA bins are 5-10 minutes wide

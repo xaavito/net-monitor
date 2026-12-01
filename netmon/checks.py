@@ -1,3 +1,4 @@
+import gzip
 import ipaddress
 import json
 import random
@@ -148,6 +149,23 @@ def ioda_alerts(asn, since, until, timeout=20):
     with _open(request, timeout) as response:
         data = json.load(response)["data"]
     return [(a["time"], a["datasource"], a["level"], a["value"], a["historyValue"]) for a in data]
+
+
+def fetch_json(url, timeout=15):
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"})
+    with _open(request, timeout) as response:
+        body = response.read()
+        if response.headers.get("Content-Encoding") == "gzip":
+            body = gzip.decompress(body)
+    return json.loads(body)
+
+
+def cloudflare_colo(trace_url, timeout=10):
+    """The Cloudflare data center (IATA code, e.g. "EZE") this connection reaches, from /cdn-cgi/trace."""
+    request = urllib.request.Request(trace_url, headers={"User-Agent": USER_AGENT})
+    with _open(request, timeout) as response:
+        fields = dict(line.split("=", 1) for line in response.read().decode().splitlines() if "=" in line)
+    return fields.get("colo")
 
 
 def _download(make_request, deadline, totals, index, errors):

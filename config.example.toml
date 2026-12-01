@@ -95,6 +95,16 @@ interval_minutes = 10
 # Longer "outages" are IODA re-baselining after a lasting drop, not real ones
 max_outage_hours = 12
 
+[providers]
+# Status pages (Statuspage.io format: <url>/api/v2/summary.json) of the hosts the checks go through, read
+# every interval_minutes and right away when a cycle goes bad (at most every 5 min). trace_url is
+# Cloudflare's: it finds the data center this connection reaches, and then only notices about it (or
+# about the usual one) count, plus major incidents. pages = [] disables it.
+interval_minutes = 15
+pages = [
+  { name = "Cloudflare", url = "https://www.cloudflarestatus.com", trace_url = "https://1.1.1.1/cdn-cgi/trace" },
+]
+
 [pihole]
 # Pi-hole's query log on this same host, used to show which LAN clients were active right before each
 # incident. The netmon user needs read access: sudo usermod -aG pihole $USER. "" disables it.

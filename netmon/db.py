@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -47,6 +48,16 @@ CREATE TABLE IF NOT EXISTS isp_alerts (
     value REAL,
     history_value REAL,
     PRIMARY KEY (ts, datasource)
+);
+
+CREATE TABLE IF NOT EXISTS provider_checks (
+    ts REAL NOT NULL,
+    provider TEXT NOT NULL,
+    colo TEXT,
+    usual TEXT,
+    notices TEXT NOT NULL,
+    error TEXT,
+    PRIMARY KEY (ts, provider)
 );
 
 CREATE TABLE IF NOT EXISTS hidden_incidents (
@@ -115,6 +126,23 @@ class Database:
                 [(*a, asn) for a in alerts],
             )
 
+    def save_provider_check(self, ts, provider, colo, usual, notices, error):
+        with self.connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO provider_checks VALUES (?, ?, ?, ?, ?, ?)",
+                         (ts, provider, colo, usual, json.dumps(notices), error))
+
+    def usual_colo(self, provider, since):
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT colo FROM provider_checks WHERE provider = ? AND ts >= ? AND colo IS NOT NULL"
+                " GROUP BY colo ORDER BY COUNT(*) DESC LIMIT 1", (provider, since)).fetchone()
+        return row[0] if row else None
+
+    def provider_checks(self, since, until):
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM provider_checks WHERE ts >= ? AND ts <= ? ORDER BY ts", (since, until)).fetchall()
+        return [{**dict(r), "notices": json.loads(r["notices"])} for r in rows]
+
     def save_modem_reboot(self, ts, trigger, ok, detail):
         with self.connect() as conn:
             conn.execute("INSERT INTO modem_reboots (ts, trigger, ok, detail) VALUES (?, ?, ?, ?)", (ts, trigger, int(ok), detail))
@@ -140,6 +168,6 @@ class Database:
 
     def prune(self, before_ts):
         with self.connect() as conn:
-            for table in ("samples", "cycles", "speedtests", "isp_alerts", "modem_reboots"):
+            for table in ("samples", "cycles", "speedtests", "isp_alerts", "modem_reboots", "provider_checks"):
                 conn.execute(f"DELETE FROM {table} WHERE ts < ?", (before_ts,))
             conn.execute('DELETE FROM hidden_incidents WHERE "end" < ?', (before_ts,))

@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
-from . import checks, modem as modem_cli
+from . import checks, modem as modem_cli, providers
 from .alerts import SlackAlerts
 
 log = logging.getLogger("netmon")
@@ -17,6 +17,8 @@ LOCAL = (GATEWAY, MODEM)
 REBOOT_CONFIRM_SECONDS = 60
 # A laptop can move between networks; re-check which ISP it is on this often
 ISP_RESOLVE_SECONDS = 6 * 3600
+# A bad cycle re-reads the status pages right away, but not more often than this
+PROVIDER_RECHECK_SECONDS = 300
 
 
 class Monitor:
@@ -51,6 +53,10 @@ class Monitor:
         self.gateway_dns_names = {s["name"] for s in config["dns"]["servers"] if s["host"] == "gateway"}
         self.last_nightly = None
         self.alerts = SlackAlerts(config["slack"], db)
+        # Latest status-page reading per provider, and when the last round started
+        self.providers = {}
+        self.providers_checked = 0
+        self.providers_running = threading.Lock()
 
     def start(self):
         threading.Thread(target=self._loop, name="checks", daemon=True).start()
@@ -58,6 +64,8 @@ class Monitor:
             threading.Thread(target=self._speedtest_loop, name="speedtest", daemon=True).start()
         if self.isp_auto or self.isp_asn:
             threading.Thread(target=self._isp_loop, name="isp", daemon=True).start()
+        if self.config["providers"]["pages"]:
+            threading.Thread(target=self._providers_loop, name="providers", daemon=True).start()
 
     def _loop(self):
         interval = self.config["monitor"]["interval_seconds"]
@@ -127,6 +135,43 @@ class Monitor:
             log.warning("IODA check failed: %s", e)
             self.isp_error = str(e)[:200]
 
+    def _providers_loop(self):
+        while not self.stop.is_set():
+            self.run_provider_checks()
+            self.stop.wait(self.config["providers"]["interval_minutes"] * 60)
+
+    def run_provider_checks(self):
+        if not self.providers_running.acquire(blocking=False):
+            return
+        try:
+            self.providers_checked = time.time()
+            for page in self.config["providers"]["pages"]:
+                self.providers[page["name"]] = self._check_provider(page)
+        finally:
+            self.providers_running.release()
+
+    def _check_provider(self, page):
+        now, colo, summary, errors = time.time(), None, None, []
+        if page.get("trace_url"):
+            try:
+                colo = checks.cloudflare_colo(page["trace_url"])
+            except Exception as e:
+                errors.append(f"data center lookup failed: {e}")
+        try:
+            summary = checks.fetch_json(page["url"].rstrip("/") + "/api/v2/summary.json")
+        except Exception as e:
+            errors.append(f"status page unreachable: {e}")
+        usual = self.db.usual_colo(page["name"], now - 7 * 86400) if page.get("trace_url") else None
+        found = providers.notices(summary, [c for c in (colo, usual) if c], bool(page.get("trace_url"))) if summary else []
+        error = "; ".join(errors)[:300] or None
+        self.db.save_provider_check(now, page["name"], colo, usual, found, error)
+        if found or (colo and usual and colo != usual):
+            log.warning("%s: via %s (usually %s); %s", page["name"], colo, usual,
+                        "; ".join(n["name"] for n in found) or "nothing reported")
+        names = providers.pop_names(summary) if summary else {}
+        return {"name": page["name"], "url": page["url"], "colo": colo, "colo_name": names.get(colo),
+                "usual": usual, "usual_name": names.get(usual), "notices": found, "checked": now, "error": error}
+
     def _drop_silent_gateway_dns(self, samples):
         if self.gateway_dns_seen or not self.gateway_dns_names:
             return samples
@@ -173,6 +218,9 @@ class Monitor:
         self.latest = cycle
         if state != "ok":
             log.warning("%s: %s", state, reason)
+        if state != "ok" and self.config["providers"]["pages"] and time.time() - self.providers_checked > PROVIDER_RECHECK_SECONDS:
+            self.providers_checked = time.time()
+            threading.Thread(target=self.run_provider_checks, name="providers-now", daemon=True).start()
         self._maybe_reboot_modem(samples, during_speedtest)
         self.alerts.observe(ts, state, reason)
 

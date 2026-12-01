@@ -13,6 +13,9 @@ DEFAULTS = {
                      "min_hours_between": 6, "nightly_at": ""},
     "slack": {"enabled": False, "bot_token": "", "user": "", "degraded_minutes": 10, "recovery_minutes": 2,
               "notify_recovery": True},
+    "providers": {"interval_minutes": 15, "pages": [
+        {"name": "Cloudflare", "url": "https://www.cloudflarestatus.com", "trace_url": "https://1.1.1.1/cdn-cgi/trace"},
+    ]},
     "isp": {"name": "", "asn": 0, "interval_minutes": 10, "max_outage_hours": 12},
     # db_path "" disables it; names maps IP or MAC address -> device name
     "pihole": {"db_path": "", "window_minutes": 15, "names": {}, "signatures": {}},
