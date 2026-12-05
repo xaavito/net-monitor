@@ -42,6 +42,7 @@ python3 -m netmon -c config.toml
 ```
 
 Dashboard on `http://<host>:8080`. `?hours=1` in the URL picks the range. Data goes to `data/netmon.db`.
+It also works on a phone: below 600 px the range buttons and actions take full rows.
 
 ## Configuration
 

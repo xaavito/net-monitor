@@ -67,7 +67,7 @@ header {
 h1 { font-size: 18px; margin: 0; }
 h2 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
 .unit, .muted, .sub { color: var(--muted); font-weight: 400; }
-.controls { display: flex; gap: 8px; align-items: center; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 button {
   font: inherit; color: var(--ink-2); background: transparent; border: 0; padding: 6px 12px; cursor: pointer;
@@ -132,6 +132,10 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (max-width: 600px) {
   header, main { padding-left: 16px; padding-right: 16px; }
   .grid2 { grid-template-columns: 1fr; }
+  .controls { width: 100%; }
+  .controls button.action { flex: 1; }
+  .segmented { width: 100%; }
+  .segmented button { flex: 1; padding: 8px 0; }
 }
 .card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .card-head h2 { margin: 0; }
