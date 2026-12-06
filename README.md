@@ -1,8 +1,8 @@
 # net-monitor
 
 Home internet health monitor meant to run 24/7 on an always-on machine in the LAN (a Raspberry Pi, a
-home server or a Mac). Every cycle it pings the router and
-a few public hosts, queries several DNS resolvers, and makes HTTP requests; every hour it runs a speedtest. Results go to SQLite and a LAN-only dashboard shows latency, loss, DNS/HTTP times,
+home server or a Mac). Every 30 s it pings the router, the ISP modem and
+a few public hosts, queries several DNS resolvers, and makes HTTP requests; every hour (every 4 at night) it runs a speedtest. Results go to SQLite and a LAN-only dashboard shows latency, loss, DNS/HTTP times,
 speedtests and incidents.
 
 Pure Python 3.11+ standard library, no dependencies. The chart library (uPlot) is vendored so the
@@ -12,7 +12,8 @@ dashboard keeps working while the internet is down.
 
 ![Latency and packet loss charts](docs/dashboard.png)
 
-Screenshots are from the first days of the project; the current dashboard also has the modem hop, the ISP light and the incident list.
+Screenshots are from the first days of the project; the current dashboard also has the modem hop, the ISP and provider lights, the incident list and the
+speedtest history.
 
 ## Requirements
 
@@ -58,6 +59,8 @@ most networks. The ones worth a look:
 | `[speedtest] interval_minutes` | how often to measure; each run moves some data |
 | `[modem_reboot]` | off by default, see below |
 | `[slack]` | off by default; direct message to one person when the connection stays bad, see below |
+| `[providers]` | status pages read next to incidents (Cloudflare by default), see below |
+| `[web] pin_file` | PIN for the dashboard's "Reboot modem" button, see below |
 | `[pihole]` | path to Pi-hole's `pihole-FTL.db` (`""` disables it), plus optional device names and domain signatures |
 
 Keep the dashboard on the LAN: it has no authentication. Never port-forward it on the router.
@@ -201,6 +204,12 @@ plus gaps in the data (`no_data`) and modem reboots. The list in the dashboard:
 The API behind it: `GET /api/incidents?hours=N` or `?from=<epoch>&to=<epoch>`, and
 `POST /api/incidents/hide` with `{"state", "start", "end"}` from a listed incident.
 
+## API
+
+All JSON, LAN only: `GET /api/status` (current state and lights), `GET /api/series?kind=ping&hours=N`
+(chart data), `GET /api/speedtests` (history, same range parameters as incidents), `GET /api/incidents`
+(see above), and from the dashboard only `POST /api/speedtest` (run one now) and `POST /api/modem/reboot`.
+
 ## Slack alerts
 
 With a `[slack]` section enabled, the monitor sends a direct message to one person:
@@ -250,14 +259,14 @@ between two dates.
 
 Off by default. With `[modem_reboot] enabled = true` and the modem's password set, the monitor reboots the
 ISP modem over SSH when the modem hop stays slow or unreachable for `degraded_minutes`, at most once every
-`min_hours_between`. The dashboard also gets a "Reboot modem" button. Keep the password only in
+`min_hours_between`. `nightly_at = "HH:MM"` adds a daily reboot. The dashboard also gets a "Reboot modem" button. Keep the password only in
 `config.toml` on the host running the monitor.
 
 It only works with the **Movistar Askey RTF8115VW** (Movistar Argentina), whose SSH CLI reboots with
 `set reboot on`. Other modems need their own command in `netmon/modem.py`; on one without SSH the reboot
 just fails and is recorded as failed.
 
-Set `[web] pin_file` to a PIN hash file (one line, written by server-status' `deploy/set-pin.sh`) so the
+Set `[web] pin_file` to a PIN hash file (one line, written by [server-status](https://github.com/xaavito/server-status)' `deploy/set-pin.sh`) so the
 button asks for a PIN. Whatever the setting, the dashboard's buttons only work from the dashboard itself: requests
 need a custom header (which other sites can't send without a CORS preflight that netmon never grants) and a
 LAN-only host name, which blocks cross-site requests and DNS rebinding.
